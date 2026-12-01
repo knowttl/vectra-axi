@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.16](https://github.com/knowttl/vectra-axi/compare/v0.1.15...v0.1.16) (2026-12-01)
+
+
+### Bug Fixes
+
+* redact credentials in raw API write output ([#118](https://github.com/knowttl/vectra-axi/issues/118)) ([9390a07](https://github.com/knowttl/vectra-axi/commit/9390a0727351b540055692e2afdb9601aedb2081))
+
 ## [0.1.15](https://github.com/knowttl/vectra-axi/compare/v0.1.14...v0.1.15) (2026-12-01)
 
 
