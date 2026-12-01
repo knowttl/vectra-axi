@@ -194,7 +194,8 @@ Triage rules describe automation and do not establish that a detection is benign
 ## Raw API writes
 
 `vectra-axi api post|put|patch|delete <path>` sends one request to the selected profile's API with its credential.
-The path is absolute under `/api/v<version>/` or relative to it; pass query parameters with `--query name=value&...` and a JSON body with `--body '<json>'`.
+The path is absolute under `/api/v<version>/` or relative to it.
+Pass query parameters with `--query 'name=value&...'` and a JSON body with `--body '<json>'`.
 It needs no `writes` scope, `--execute`, `--confirm` or journal, and it does not preview or re-read state.
 `VECTRA_AXI_READ_ONLY=1` (or `true`) refuses it with `READ_ONLY` before loading configuration, resolving credentials or sending a request.
 See [configuration](configuration.md#paths-and-selection) for accepted values and how invalid values fail closed.

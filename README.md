@@ -74,7 +74,8 @@ Keep other integrations and Codex's shared hooks setting intact.
 | `group`, `triage` | Inspect groups and manage membership and triage automation | Read / gated write | [Writes](docs/writes.md) |
 | `threat-feed`, `match` | Threat feeds, rulesets and device assignments | Read / gated write | [Writes](docs/writes.md#feeds-match-and-triage-rules) |
 | `setting`, `notification`, `proxy` | Monitoring, export, event delivery and attribution settings | Read / gated write | [Writes](docs/writes.md) |
-| `audit`, `health`, `lockdown`, `api` | Audit, health, lockdown status, allowlisted raw reads and raw API writes | Read / raw write | [Commands](docs/commands.md) |
+| `audit`, `health`, `lockdown` | Audit, health and lockdown status | Read | [Commands](docs/commands.md) |
+| `api` | Allowlisted raw reads and direct API writes | Read / raw write | [Raw API writes](docs/writes.md#raw-api-writes) |
 
 Deployment support is operation-specific; see the generated [command reference](docs/commands.md) and [coverage record](docs/coverage.md).
 Run `vectra-axi --help` or `vectra-axi <command> --help` for flags and examples.
@@ -109,7 +110,7 @@ Selection follows `--profile`, `VECTRA_AXI_PROFILE`, a complete env profile, `de
 | `VECTRA_AXI_CONFIG` | Config file | Platform path above |
 | `VECTRA_AXI_PROFILE` | Profile selector | Selection above |
 | `VECTRA_AXI_READ_ONLY` | Force read-only for named and raw `api` writes: `1` / `true`; `0` / `false` disables override | Off; invalid values fail closed |
-| `VECTRA_AXI_WRITE_LOG` | Mutation journal file | `writes.log` in state directory |
+| `VECTRA_AXI_WRITE_LOG` | [Named write journal](docs/configuration.md#paths-and-selection) | `writes.log` in state directory |
 | `VECTRA_AXI_KIND` | Env profile deployment kind | Unset |
 | `VECTRA_AXI_ORIGIN` | Env profile HTTPS origin | Unset |
 | `VECTRA_AXI_API_VERSION` | Env profile API version | Unset |
