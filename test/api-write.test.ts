@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
 import { decode } from "@toon-format/toon";
 import { main } from "../src/cli.js";
+import { SecretRedactor } from "../src/redact.js";
 import type { RawTransport } from "../src/session.js";
 
 const scratch = mkdtempSync(join(import.meta.dirname, ".api-write-test-"));
@@ -173,4 +174,66 @@ it("reports an unknown outcome when the transport fails after the request was ha
   expect(output).toMatchObject({ code: "OUTCOME_UNKNOWN",
     help: expect.arrayContaining(["The request may or may not have been applied; read back the target before sending it again"]) });
   expect(calls).toHaveLength(1);
+});
+
+it("redacts a configured credential pasted into the path from the request URL echo", async () => {
+  vi.stubEnv("SENTINEL_TOKEN", 'synthetic"path=token');
+  const { calls, transport } = fake();
+  const output = await run(["api", "post", '/api/v2.5/detections/synthetic"path=token/notes', "--profile", "lab"], transport);
+  expect(calls.map(({ url }) => url)).toEqual(["https://fixture.invalid/api/v2.5/detections/synthetic%22path=token/notes"]);
+  expect(output).toMatchObject({ request: { method: "POST", url: "https://fixture.invalid/api/v2.5/detections/***redacted***/notes" } });
+  expect(JSON.stringify(output)).not.toContain("synthetic");
+});
+
+it("omits a configured credential from a rejected --path= flag", async () => {
+  const { calls, transport } = fake();
+  const output = await run(["api", "post", "--path=https://fixture.invalid/api/v2.5/detections?token=synthetic-token",
+    "--profile", "lab"], transport);
+  expect(output).toMatchObject({ code: "VALIDATION_ERROR", error: "Unknown flag: --path" });
+  expect(JSON.stringify(output)).not.toContain("synthetic-token");
+  expect(calls).toEqual([]);
+});
+
+it.each([
+  "synthetic secret~value",
+  "synthetic+secret~value",
+  "synthetic%20secret~value",
+])("redacts the pasted query credential %s from the request URL echo", async (secret) => {
+  vi.stubEnv("CLOUD_SECRET", secret);
+  const { calls, transport } = fake();
+  const output = await run(["api", "patch", "detections/42", "--profile", "cloud", "--query", `note=${secret}`], transport);
+  expect(calls.map(({ url }) => url)).toEqual(["https://fixture.invalid/oauth2/token",
+    "https://fixture.invalid/api/v3.4/detections/42?note=synthetic+secret%7Evalue"]);
+  expect(output).toMatchObject({ request: { method: "PATCH", url: "https://fixture.invalid/api/v3.4/detections/42?note=***redacted***" } });
+  expect(JSON.stringify(output)).not.toContain("synthetic");
+});
+
+it("preserves a literal plus in a path and in ordinary text", async () => {
+  vi.stubEnv("CLOUD_SECRET", "ops west");
+  const { transport } = fake();
+  const output = await run(["api", "put", "detections/ops+west", "--profile", "lab"], transport);
+  expect(output).toMatchObject({ request: { method: "PUT", url: "https://fixture.invalid/api/v2.5/detections/ops+west" } });
+
+  const redactor = new SecretRedactor();
+  redactor.add("ops west");
+  expect(redactor.text("ops+west")).toBe("ops+west");
+});
+
+it.each([
+  ["post", "synthetic-token"],
+  ["delete", "-synthetic-token"],
+])("omits a configured credential from an extra api %s argument", async (leaf, operand) => {
+  const { calls, transport } = fake();
+  const output = await run(["api", leaf, "detections/42", operand, "--profile", "lab"], transport);
+  expect(output).toMatchObject({ code: "VALIDATION_ERROR", error: `Unexpected argument: api ${leaf} takes one <path>` });
+  expect(JSON.stringify(output)).not.toContain("synthetic-token");
+  expect(calls).toEqual([]);
+});
+
+it("keeps output intact when a registered credential is a lone tab", async () => {
+  vi.stubEnv("CLOUD_SECRET", "\t");
+  const { transport } = fake();
+  const output = await run(["api", "post", "detections/42", "--profile", "lab"], transport);
+  expect(output).toEqual({ profile: "lab", request: { method: "POST", url: "https://fixture.invalid/api/v2.5/detections/42" },
+    status: 200, response: { ok: true } });
 });

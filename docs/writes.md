@@ -203,7 +203,14 @@ Destinations stay on the profile origin under the versioned API root.
 Paths outside the profile's versioned API root, including the unversioned `/oauth2/token` path, are refused with `DESTINATION_DENIED`.
 Blocked credential-export routes and the versioned QUX OAuth token route (`/api/v2.5/oauth2/token`) are refused with `OPERATION_BLOCKED`, including percent-encoded spellings.
 Use a path with no query string, fragment, empty interior segment, `.` or `..` segment, or encoded `/` or `\\`.
-Query names and values pass through as given after standard form decoding.
+The request sends query names and values using standard form decoding and serialization.
+On success, the output echoes the request method and a redacted URL.
+Registered credentials include the selected profile's credential and credentials referenced by environment variables across configured profiles.
+When you paste a registered credential unencoded into the path or a `--query` value, the URL echo replaces it with `***redacted***`, including when form decoding changes the query value.
+Redaction of the URL echo leaves the transmitted URL unchanged.
+The path is positional.
+An extra positional argument fails with `VALIDATION_ERROR` and omits the argument from the error.
+An unknown flag with an inline value, such as `--path=...`, fails with `VALIDATION_ERROR` and names only the flag.
 A 401 fails with `AUTH_FAILED`, a 403 with `ACCESS_DENIED` and any other non-2xx answer with `REQUEST_FAILED`; a lost response fails with `OUTCOME_UNKNOWN`, so read back the target before sending again.
 
 ```sh
