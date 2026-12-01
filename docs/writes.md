@@ -1,15 +1,15 @@
 # Write reference
 
-[Write gates](#gated-writes) · [Operation scopes](#write-scopes) · [Feeds, Match and triage rules](#feeds-match-and-triage-rules)
+[Write gates](#gated-writes) · [Operation scopes](#write-scopes) · [Feeds, Match and triage rules](#feeds-match-and-triage-rules) · [Raw API writes](#raw-api-writes)
 
 ## Gated writes
 
 **Named write commands are disabled until a profile explicitly enables the matching operation.**
-The raw [`api` write passthrough](#raw-api-writes) is not gated by profile scope, preview, confirmation or journal.
 Even previews require that scope and may read current state over the network.
 Omitting `--execute` previews without sending a mutation.
 `--dry-run` is explicit preview mode and cannot be combined with `--execute`.
 Execution requires both `--execute` and an exact `--confirm` target.
+For direct requests, see [raw API writes](#raw-api-writes).
 RUX `notification destination list` and `show --id <id>` redact webhook URLs and tokens.
 `notification destination create|edit --config-file <path|->` takes JSON with `destination_type`, `title`, optional `enabled`, and `config` containing `destination_params.url` and optional `event_rules`.
 Edit fully replaces the destination, so supply the original URL and tokens rather than redacted read output.
@@ -196,8 +196,10 @@ Triage rules describe automation and do not establish that a detection is benign
 `vectra-axi api post|put|patch|delete <path>` sends one request to the selected profile's API with its credential.
 The path is absolute under `/api/v<version>/` or relative to it; pass query parameters with `--query name=value&...` and a JSON body with `--body '<json>'`.
 It needs no `writes` scope, `--execute`, `--confirm` or journal, and it does not preview or re-read state.
-`VECTRA_AXI_READ_ONLY=1` (or `true`) refuses it with `READ_ONLY` before any credential or request; unset, `0` or `false` leaves it open.
+`VECTRA_AXI_READ_ONLY=1` (or `true`) refuses it with `READ_ONLY` before loading configuration, resolving credentials or sending a request.
+See [configuration](configuration.md#paths-and-selection) for accepted values and how invalid values fail closed.
 Destinations stay on the profile origin under the versioned API root, and blocked credential routes are refused with `OPERATION_BLOCKED`.
+Use a path with no query string, fragment, empty interior segment, or `.` or `..` segment.
 A non-2xx answer fails with `REQUEST_FAILED`; a lost response fails with `OUTCOME_UNKNOWN`, so read back the target before sending again.
 
 ```sh

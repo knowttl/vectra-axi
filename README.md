@@ -88,9 +88,7 @@ Omitting `--execute` previews; `--dry-run` explicitly previews and cannot combin
 Execution requires `--execute --confirm '<exact target>'`; previews may read current state and require the allowlist too.
 `VECTRA_AXI_READ_ONLY=1` overrides every profile's write opt-in; there is no `VECTRA_AXI_ALLOW_*` environment gate.
 Named mutations require a durable redacted journal; never replay an unknown outcome without reading back.
-`api post|put|patch|delete <path>` sends a raw write with the profile credential and no write scope, preview, confirmation or journal.
-Only `VECTRA_AXI_READ_ONLY=1` (or `true`) refuses it, before any credential or request; unset, `0` or `false` leaves it open.
-It stays on the profile origin under `/api/v<version>/`, and blocked credential routes stay refused.
+`api post|put|patch|delete <path>` sends a [raw API write](docs/writes.md#raw-api-writes) immediately unless forced read-only is enabled.
 Pre-send re-reads detect conflicts but do not provide atomic server-side concurrency protection.
 Secrets use environment or protected-file references, never argv or inline config values; TLS verification is mandatory.
 See the [write gates and scope matrix](docs/writes.md), [upstream permissions](docs/permissions.md) and [credential handling](docs/configuration.md#profiles-and-secretrefs).
