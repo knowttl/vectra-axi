@@ -31,7 +31,7 @@ Run `vectra-axi <command> --help` for flags and examples. Deployment support bel
 | `group` | `group list`, `group show`, `group create`, `group edit`, `group delete`, `group member add`, `group member remove`, `group member set`, `group member list` | QUX, RUX |
 | `triage` | `triage rule list`, `triage rule create`, `triage rule edit`, `triage rule delete`, `triage rule show` | QUX, RUX |
 | `health` | `health list`, `health show`, `health event list` | QUX, RUX |
-| `api` | `api get` | QUX, RUX |
+| `api` | `api get`, `api post`, `api put`, `api patch`, `api delete` | QUX, RUX |
 | `lockdown` | `lockdown list` | QUX, RUX |
 
 ## Command table
@@ -148,6 +148,10 @@ Run `vectra-axi <command> --help` for flags and examples. Deployment support bel
 | `npx -y @knowttl/vectra-axi health show` | native | read | - |
 | `npx -y @knowttl/vectra-axi health event list` | native | read | QUX: checkpoint batch; --cursor/--from continuation, no --all; RUX: checkpoint batch; --cursor/--from continuation, no --all |
 | `npx -y @knowttl/vectra-axi api get` | native | read | - |
+| `npx -y @knowttl/vectra-axi api post` | native | write | - |
+| `npx -y @knowttl/vectra-axi api put` | native | write | - |
+| `npx -y @knowttl/vectra-axi api patch` | native | write | - |
+| `npx -y @knowttl/vectra-axi api delete` | native | write | - |
 | `npx -y @knowttl/vectra-axi lockdown list` | native | read | QUX: nonpaged single response; no --all; RUX: nonpaged single response; no --all |
 
 ## Command details
@@ -262,6 +266,10 @@ Run `vectra-axi <command> --help` for flags and examples. Deployment support bel
 - [health show](#health-show)
 - [health event list](#health-event-list)
 - [api get](#api-get)
+- [api post](#api-post)
+- [api put](#api-put)
+- [api patch](#api-patch)
+- [api delete](#api-delete)
 - [lockdown list](#lockdown-list)
 
 ## home
@@ -3998,6 +4006,128 @@ Network command; reads one allowlisted QUX or RUX GET operation through the conf
     "vectra-axi api get --profile <name> --operation qux.detection.list --query state=active --limit 20",
     "vectra-axi api get --profile <name> --operation qux.detection.show --path id=42",
     "vectra-axi api get --profile <name> --operation rux.detection.list --fields id,state"
+  ]
+}
+```
+
+## api post
+
+Send one raw POST to a permitted API path on the selected QUX or RUX profile. Set VECTRA_AXI_READ_ONLY=1 to disable writes.
+
+Network command; sends one raw request to a QUX or RUX API path through the configured profile with no write scope, preview, confirmation or journal; `VECTRA_AXI_READ_ONLY=1` refuses it.
+
+```json
+{
+  "command": "vectra-axi api post",
+  "description": "Send one raw POST to a permitted API path on the selected QUX or RUX profile. Set VECTRA_AXI_READ_ONLY=1 to disable writes.",
+  "flags": {
+    "--help": "Show concise help; default false",
+    "--profile <name>": "Select a profile by name; default environment, config default, then sole profile",
+    "--config <path>": "Read an explicit config; default VECTRA_AXI_CONFIG or the platform config directory",
+    "--body <json>": "JSON request body sent as application/json",
+    "--query <pairs>": "Query parameters as name=value pairs joined with &"
+  },
+  "arguments": {
+    "<path>": "API path under /api/v<version>/, absolute or relative to it, without a query string (required)"
+  },
+  "combinations": [
+    "--help cannot be combined with --profile",
+    "--all cannot be combined with --limit"
+  ],
+  "examples": [
+    "vectra-axi api post /api/v2.5/detections/42/notes --profile <name> --body '{\"note\":\"Investigation started\"}'",
+    "vectra-axi api post assignments --profile <name> --body '{\"assign_host_id\":7,\"assign_to_user_id\":3}'"
+  ]
+}
+```
+
+## api put
+
+Send one raw PUT to a permitted API path on the selected QUX or RUX profile. Set VECTRA_AXI_READ_ONLY=1 to disable writes.
+
+Network command; sends one raw request to a QUX or RUX API path through the configured profile with no write scope, preview, confirmation or journal; `VECTRA_AXI_READ_ONLY=1` refuses it.
+
+```json
+{
+  "command": "vectra-axi api put",
+  "description": "Send one raw PUT to a permitted API path on the selected QUX or RUX profile. Set VECTRA_AXI_READ_ONLY=1 to disable writes.",
+  "flags": {
+    "--help": "Show concise help; default false",
+    "--profile <name>": "Select a profile by name; default environment, config default, then sole profile",
+    "--config <path>": "Read an explicit config; default VECTRA_AXI_CONFIG or the platform config directory",
+    "--body <json>": "JSON request body sent as application/json",
+    "--query <pairs>": "Query parameters as name=value pairs joined with &"
+  },
+  "arguments": {
+    "<path>": "API path under /api/v<version>/, absolute or relative to it, without a query string (required)"
+  },
+  "combinations": [
+    "--help cannot be combined with --profile",
+    "--all cannot be combined with --limit"
+  ],
+  "examples": [
+    "vectra-axi api put /api/v2.5/assignments/5 --profile <name> --body '{\"assign_to_user_id\":4}'"
+  ]
+}
+```
+
+## api patch
+
+Send one raw PATCH to a permitted API path on the selected QUX or RUX profile. Set VECTRA_AXI_READ_ONLY=1 to disable writes.
+
+Network command; sends one raw request to a QUX or RUX API path through the configured profile with no write scope, preview, confirmation or journal; `VECTRA_AXI_READ_ONLY=1` refuses it.
+
+```json
+{
+  "command": "vectra-axi api patch",
+  "description": "Send one raw PATCH to a permitted API path on the selected QUX or RUX profile. Set VECTRA_AXI_READ_ONLY=1 to disable writes.",
+  "flags": {
+    "--help": "Show concise help; default false",
+    "--profile <name>": "Select a profile by name; default environment, config default, then sole profile",
+    "--config <path>": "Read an explicit config; default VECTRA_AXI_CONFIG or the platform config directory",
+    "--body <json>": "JSON request body sent as application/json",
+    "--query <pairs>": "Query parameters as name=value pairs joined with &"
+  },
+  "arguments": {
+    "<path>": "API path under /api/v<version>/, absolute or relative to it, without a query string (required)"
+  },
+  "combinations": [
+    "--help cannot be combined with --profile",
+    "--all cannot be combined with --limit"
+  ],
+  "examples": [
+    "vectra-axi api patch /api/v2.5/tagging/detection/42 --profile <name> --body '{\"tags\":[\"reviewed\"]}'",
+    "vectra-axi api patch /api/v3.4/detections/42/close/ --profile <name> --body '{\"reason\":\"remediated\"}'"
+  ]
+}
+```
+
+## api delete
+
+Send one raw DELETE to a permitted API path on the selected QUX or RUX profile. Set VECTRA_AXI_READ_ONLY=1 to disable writes.
+
+Network command; sends one raw request to a QUX or RUX API path through the configured profile with no write scope, preview, confirmation or journal; `VECTRA_AXI_READ_ONLY=1` refuses it.
+
+```json
+{
+  "command": "vectra-axi api delete",
+  "description": "Send one raw DELETE to a permitted API path on the selected QUX or RUX profile. Set VECTRA_AXI_READ_ONLY=1 to disable writes.",
+  "flags": {
+    "--help": "Show concise help; default false",
+    "--profile <name>": "Select a profile by name; default environment, config default, then sole profile",
+    "--config <path>": "Read an explicit config; default VECTRA_AXI_CONFIG or the platform config directory",
+    "--body <json>": "JSON request body sent as application/json",
+    "--query <pairs>": "Query parameters as name=value pairs joined with &"
+  },
+  "arguments": {
+    "<path>": "API path under /api/v<version>/, absolute or relative to it, without a query string (required)"
+  },
+  "combinations": [
+    "--help cannot be combined with --profile",
+    "--all cannot be combined with --limit"
+  ],
+  "examples": [
+    "vectra-axi api delete /api/v2.5/detections/42/notes/7 --profile <name>"
   ]
 }
 ```

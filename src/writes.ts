@@ -25,6 +25,38 @@ export function readOnlyForced(env: NodeJS.ProcessEnv = process.env): boolean {
   throw new AxiError("Invalid VECTRA_AXI_READ_ONLY boolean", "CONFIG_INVALID", ["Use 1, true, 0 or false"]);
 }
 
+export function refuseReadOnlyPassthrough(method: MutationMethod): void {
+  if (!readOnlyForced()) return;
+  throw new AxiError(`blocked: VECTRA_AXI_READ_ONLY refuses api ${method.toLowerCase()}`, "READ_ONLY", [
+    "No credential was used and no request was sent",
+    "Unset VECTRA_AXI_READ_ONLY or set it to 0 or false to send raw API writes",
+  ]);
+}
+
+export async function sendPassthroughWrite(args: {
+  profile: SelectedProfile;
+  configPath: LoadedConfig["path"];
+  redactor: SecretRedactor;
+  transport: RawTransport;
+  method: MutationMethod;
+  url: string;
+  body?: string;
+}): Promise<MutationResponse> {
+  refuseReadOnlyPassthrough(args.method);
+  const sender = createMutationSender(args);
+  const authorization = Object.freeze({ nonce: randomUUID(), method: args.method, url: args.url });
+  authorizations.set(authorization, sender);
+  try {
+    return await sender.send(authorization, args.body === undefined ? {} : { body: args.body });
+  } catch (error) {
+    if (mutationNotSent(error) || mutationHttpStatus(error) > 0) throw error;
+    throw new AxiError(`Vectra api ${args.method.toLowerCase()} outcome is unknown`, "OUTCOME_UNKNOWN", [
+      "The request may or may not have been applied; read back the target before sending it again",
+      ...(error instanceof AxiError ? error.suggestions : []),
+    ]);
+  }
+}
+
 // Executed mutations are recorded here: VECTRA_AXI_WRITE_LOG when set,
 // otherwise the platform state directory. A blank override falls back.
 export function resolveWriteLogPath(env: NodeJS.ProcessEnv = process.env): string {

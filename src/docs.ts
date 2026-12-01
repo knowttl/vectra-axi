@@ -1,10 +1,15 @@
 import { rawAllowed } from "./api-get.js";
+import { isApiWriteLeaf } from "./api-write.js";
 import { catalogue, help, inventory, listPaging } from "./catalogue.js";
 
 const COMPOSITE_DEPLOYMENTS: Readonly<Record<string, readonly string[]>> = {
   home: ["QUX", "RUX"],
   doctor: ["QUX", "RUX"],
   "api get": ["QUX", "RUX"],
+  "api post": ["QUX", "RUX"],
+  "api put": ["QUX", "RUX"],
+  "api patch": ["QUX", "RUX"],
+  "api delete": ["QUX", "RUX"],
 };
 
 function compositeDocumentLines(leaf: string): string[] | undefined {
@@ -21,6 +26,9 @@ function compositeDocumentLines(leaf: string): string[] | undefined {
   }
   if (leaf === "api get") {
     return ["Network command; reads one allowlisted QUX or RUX GET operation through the configured profile."];
+  }
+  if (isApiWriteLeaf(leaf)) {
+    return ["Network command; sends one raw request to a QUX or RUX API path through the configured profile with no write scope, preview, confirmation or journal; `VECTRA_AXI_READ_ONLY=1` refuses it."];
   }
   return undefined;
 }
@@ -107,7 +115,7 @@ export function skillCommandTable(): string {
       const effects = inventory.operations
         .filter((operation) => operation.command === inventoryLeaf(leaf)).map((operation) => operation.effect);
       const rank = (effect: string): number => effect === "disruptive" ? 3 : effect === "write" ? 2 : effect === "read" ? 1 : 2;
-      const effect = effects.sort((a, b) => rank(b) - rank(a))[0] ?? "read";
+      const effect = effects.sort((a, b) => rank(b) - rank(a))[0] ?? (isApiWriteLeaf(leaf) ? "write" : "read");
       return `| \`npx -y @knowttl/vectra-axi ${leaf}\` | native | ${effect} | ${listPaging(leaf) ?? "-"} |`;
     }),
   ].join("\n");
@@ -138,8 +146,8 @@ export function coverageDocument(): string {
     "Only `named` operations have an implemented, tested command leaf.",
     "The `implemented` disposition records tested internal OAuth exchanges with no command leaf;",
     "other operations remain planned, blocked or unreviewed until their own slices ship.",
-    "The reviewed `api get` raw-read leaf serves the allowlisted GET operations marked `raw` below;",
-    "there is no unrestricted passthrough.",
+    "The reviewed `api get` raw-read leaf serves the allowlisted GET operations marked `raw` below.",
+    "The `api post`, `api put`, `api patch` and `api delete` passthrough leaves send writes to any API path under the profile's version root, except blocked credential and OAuth token routes, without a write scope; `VECTRA_AXI_READ_ONLY=1` refuses them.",
     "",
     "## Counts",
     "",

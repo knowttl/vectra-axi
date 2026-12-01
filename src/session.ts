@@ -633,6 +633,7 @@ export function nodeTransport(): RawTransport {
       ensureActive(request.signal);
       return await new Promise<Awaited<ReturnType<RawTransport>>>((resolve, reject) => {
         const url = new URL(request.url);
+        const encoding = request.headers["Content-Type"]?.startsWith("multipart/form-data;") ? "latin1" : "utf8";
         timer = setTimeout(() => {
           const error = new Error(`request to ${url.origin} timed out after ${REQUEST_TIMEOUT_MS}ms`);
           reject(error);
@@ -643,7 +644,8 @@ export function nodeTransport(): RawTransport {
           port: url.port || 443,
           path: `${url.pathname}${url.search}`,
           method: request.method,
-          headers: request.headers,
+          headers: request.body === undefined ? request.headers
+            : { ...request.headers, "Content-Length": String(Buffer.byteLength(request.body, encoding)) },
           ca: request.tls.ca,
           rejectUnauthorized: true,
         }, (response) => {
@@ -686,8 +688,7 @@ export function nodeTransport(): RawTransport {
           onAbort();
           return;
         }
-        if (request.body !== undefined) pending.write(request.body,
-          request.headers["Content-Type"]?.startsWith("multipart/form-data;") ? "latin1" : "utf8");
+        if (request.body !== undefined) pending.write(request.body, encoding);
         pending.end();
       });
     } finally {

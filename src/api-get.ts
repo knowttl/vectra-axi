@@ -45,7 +45,7 @@ export function rawRecord(operation: string): CapabilityOperation {
   }
   if (record.effect !== "read" || record.method !== "GET") {
     throw new AxiError(`Refusing non-read Vectra operation: ${operation}`, "OPERATION_BLOCKED", [
-      "Raw reads are GET only; writes travel through their named gated leaves, never raw",
+      "Raw reads are GET only; send writes with `vectra-axi api post|put|patch|delete <path>` or their named gated leaves",
     ]);
   }
   if (record.paging !== "collection" && record.paging !== "none") {

@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { AxiError } from "axi-sdk-js";
 import { inventorySchema } from "./inventory/schema.js";
 
-export const DESCRIPTION = "Vectra AI QUX and RUX CLI for agents and the humans running them, with bounded reads and gated writes.";
+export const DESCRIPTION = "Vectra AI QUX and RUX CLI for agents and the humans running them, with bounded reads, gated named writes and a raw API write passthrough.";
 
 // Inventory evidence never enables a runtime leaf. Endpoint slices bind IDs explicitly.
 // This module loads both from source (src/catalogue.ts under Vitest) and packaged
@@ -28,8 +28,24 @@ const globals: Readonly<Record<string, Flag>> = {
 };
 const exclusiveFlags = [["help", "profile"], ["all", "limit"]] as const;
 
+type Argument = { name: string; description: string };
+
+function apiWriteEntry(method: string, examples: readonly string[]) {
+  return {
+    description: `Send one raw ${method} to a permitted API path on the selected QUX or RUX profile. Set VECTRA_AXI_READ_ONLY=1 to disable writes.`,
+    argument: { name: "path", description: "API path under /api/v<version>/, absolute or relative to it, without a query string (required)" },
+    flags: {
+      ...globals,
+      body: { kind: "value", valueName: "json", description: "JSON request body sent as application/json" },
+      query: { kind: "value", valueName: "pairs", description: "Query parameters as name=value pairs joined with &" },
+    },
+    examples,
+  } as const;
+}
+
 export const catalogue: Readonly<Record<string, {
   description: string;
+  argument?: Argument;
   flags: Readonly<Record<string, Flag>>;
   examples: readonly string[];
 }>> = {
@@ -1598,6 +1614,20 @@ export const catalogue: Readonly<Record<string, {
       "vectra-axi api get --profile <name> --operation rux.detection.list --fields id,state",
     ],
   },
+  "api post": apiWriteEntry("POST", [
+    "vectra-axi api post /api/v2.5/detections/42/notes --profile <name> --body '{\"note\":\"Investigation started\"}'",
+    "vectra-axi api post assignments --profile <name> --body '{\"assign_host_id\":7,\"assign_to_user_id\":3}'",
+  ]),
+  "api put": apiWriteEntry("PUT", [
+    "vectra-axi api put /api/v2.5/assignments/5 --profile <name> --body '{\"assign_to_user_id\":4}'",
+  ]),
+  "api patch": apiWriteEntry("PATCH", [
+    "vectra-axi api patch /api/v2.5/tagging/detection/42 --profile <name> --body '{\"tags\":[\"reviewed\"]}'",
+    "vectra-axi api patch /api/v3.4/detections/42/close/ --profile <name> --body '{\"reason\":\"remediated\"}'",
+  ]),
+  "api delete": apiWriteEntry("DELETE", [
+    "vectra-axi api delete /api/v2.5/detections/42/notes/7 --profile <name>",
+  ]),
   "lockdown list": {
     // The kind selects a QUX status route or the RUX type query; there is no
     // execution leaf, so no action flag exists to validate here.
@@ -1661,6 +1691,7 @@ export function help(leaf?: string): Record<string, unknown> {
     } : {}),
     flags: Object.fromEntries(Object.entries(entry?.flags ?? globals).map(([name, flag]) => [flagSyntax(name, flag), flag.description])),
     ...(entry?.flags.id ? { arguments: { "<id>": "Resource ID; use either a positional ID or --id, never both" } } : {}),
+    ...(entry?.argument ? { arguments: { [`<${entry.argument.name}>`]: entry.argument.description } } : {}),
     combinations: exclusiveFlags.map(([left, right]) => `--${left} cannot be combined with --${right}`),
     examples: entry?.examples.map((example) => entry.flags.id ? example.replace(/ --id (\S+)/, " $1") : example) ?? (group
       ? Object.keys(children).slice(0, 3).map((child) => `vectra-axi ${child} --help`)
@@ -1699,10 +1730,15 @@ export function parseInvocation(argv: readonly string[]): {
   const flags = new Map<string, string | boolean>();
   const args = home ? argv : argv.slice(leaf.split(" ").length);
   let positionalId: string | undefined;
+  let argument: string | undefined;
   for (let index = 0; index < args.length; index++) {
     const arg = args[index]!;
     if (!arg.startsWith("-") && entry?.flags.id && positionalId === undefined) {
       positionalId = arg;
+      continue;
+    }
+    if (!arg.startsWith("-") && entry?.argument && argument === undefined) {
+      argument = arg;
       continue;
     }
     if (!arg.startsWith("--")) usage(`Unexpected argument: ${arg}`);
@@ -1724,6 +1760,7 @@ export function parseInvocation(argv: readonly string[]): {
     if (flags.has("id")) usage("Positional id cannot be combined with --id");
     flags.set("id", positionalId);
   }
+  if (argument !== undefined) flags.set(entry!.argument!.name, argument);
   for (const [left, right] of exclusiveFlags) {
     if (flags.has(left) && flags.has(right)) usage(`--${left} cannot be combined with --${right}`);
   }

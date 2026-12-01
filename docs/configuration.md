@@ -20,11 +20,11 @@ An absent default file means unconfigured state; an invalid file or missing expl
 | `--profile <name>` | Explicit profile; overrides `VECTRA_AXI_PROFILE` |
 | `--limit`, `--all`, `--cursor` | Bounded list window, collection traversal, continuation; support varies by command |
 | `--fields`, `--full` | Field projection or full text on supported commands |
-| `--dry-run`, `--execute`, `--confirm` | Write preview or explicitly confirmed execution |
+| `--dry-run`, `--execute`, `--confirm` | Named write preview or explicitly confirmed execution |
 | `VECTRA_AXI_CONFIG` | Config path; overridden by `--config` |
 | `VECTRA_AXI_PROFILE` | Profile name; overridden by `--profile` |
-| `VECTRA_AXI_READ_ONLY` | `1` or `true` forces read-only; `0`, `false` or unset is off; other values fail closed (case-insensitive) |
-| `VECTRA_AXI_WRITE_LOG` | Mutation journal path; defaults to `writes.log` in the state directory |
+| `VECTRA_AXI_READ_ONLY` | `1` or `true` forces read-only for named and raw `api` writes. `0`, `false` or unset is off. Other values, including an empty string, fail closed with `CONFIG_INVALID`. Boolean values are case-insensitive. |
+| `VECTRA_AXI_WRITE_LOG` | Named write journal path; defaults to `writes.log` in the state directory |
 | `VECTRA_AXI_TOKEN` | Default token SecretRef and env profile token |
 | `VECTRA_AXI_CLIENT_SECRET` | Default clientSecret SecretRef and env profile OAuth secret |
 
@@ -96,7 +96,8 @@ Credentials remain in invocation memory.
 `applianceRelease` is optional on QUX and enables applicable release checks.
 An optional `caBundle` on either kind points to a PEM CA bundle, resolved relative to the config file.
 It extends system trust while retaining certificate and hostname verification.
-Requests, redirects, and continuation links are constrained to the profile origin and the authorized operation's route and query keys.
+Named reads, redirects, continuation links and named writes are constrained to the profile origin and the authorized operation's route and query keys.
+Raw `api` writes are constrained to the profile origin and its versioned API root, with free paths and query keys.
 The HTTP adapter applies a 30-second request deadline and an 8 MiB response limit.
 
 ## Doctor

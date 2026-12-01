@@ -47,8 +47,11 @@ On cursor resume, completeness describes exhaustion from that position, not whet
   Doctor keeps response-invalid diagnostics on each failed profile under `diagnostics`.
   Bulk tag results keep response-invalid diagnostics on each refused target under `diagnostics`.
   RUX threat-feed list failures retain their error code and response diagnostics alongside any validated rows.
-  Accepted mutations with invalid JSON retain success and emit `warnings` with the operation, target, audit ID and response diagnostics; read back the target without replaying the write.
+  Accepted named mutations with invalid JSON retain success and emit `warnings` with the operation, target, audit ID and response diagnostics; read back the target without replaying the write.
   The parse failure alone does not change exit 0 to failure; other failures in the same invocation can still produce exit 1.
+- Raw API write success returns `profile`, `request.method`, `request.url`, `status` and `response`.
+  An empty response body is represented as `{}`.
+  If the server accepts the request and returns invalid JSON, the command exits 1 with `RESPONSE_INVALID` and read-back guidance.
 - Collection lists use compact fields, counts, and a default 100-row window.
   Supported `--fields` values depend on the command and deployment.
   Detection `--fields triage_category` preserves the API value, including null, and omits the field when the API does not supply it.

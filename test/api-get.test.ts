@@ -229,7 +229,7 @@ it.each(["host", "account", "traffic"])("refuses raw lockdown %s without a revie
   expect(transport).not.toHaveBeenCalled();
 });
 
-it("refuses a write operation before any HTTP", async () => {
+it("keeps api get GET-only and points writes at the raw write passthrough", async () => {
   let calls = 0;
   const spy: RawTransport = async (request) => {
     calls += 1;
@@ -237,7 +237,9 @@ it("refuses a write operation before any HTTP", async () => {
   };
   await expect(runApiGet(session(spy),
     flags(["api", "get", "--operation", "qux.detection.tag.set", "--path", "id=42"])))
-    .rejects.toMatchObject({ code: "OPERATION_BLOCKED" });
+    .rejects.toMatchObject({ code: "OPERATION_BLOCKED", suggestions: [
+      "Raw reads are GET only; send writes with `vectra-axi api post|put|patch|delete <path>` or their named gated leaves",
+    ] });
   expect(calls).toBe(0);
 });
 

@@ -5,7 +5,7 @@
 Start here with an already configured profile; use help only to recover from a failed command or inspect an unfamiliar leaf.
 Examples use synthetic profile names and IDs: replace `lab` (QUX) or `cloud` (RUX) and IDs with the reviewed case context.
 Commands assume a global install; without one, replace `vectra-axi` with `npx -y @knowttl/vectra-axi`.
-Set `VECTRA_AXI_READ_ONLY=1` in the investigation environment to force read-only behavior.
+Set `VECTRA_AXI_READ_ONLY=1` in the investigation environment to force read-only behavior; without it, `api post|put|patch|delete` sends writes ungated.
 
 ## Start with the host's detections
 
@@ -111,7 +111,8 @@ The read examples above do not change Vectra state.
 Do not allowlist entire `detection`, `host`, `account`, `assignment`, `group` or `triage` groups: they also contain writes.
 Note add/edit/delete/bulk-add, tag set/bulk-set/bulk-delete, detection triage/fixed/close/open, host key-asset/close, account close, assignment set/resolve and group/member/triage-rule mutations change state.
 Feed, Match, setting, notification and proxy mutations also change state; some alter monitoring, suppress detections, redirect data or reboot devices.
-Writes require hand-enabled profile operations; execution additionally requires `--execute --confirm '<exact target>'`.
-Omitting `--execute` previews, but previews can read current state and require write authorization.
+Named writes require hand-enabled profile operations; execution additionally requires `--execute --confirm '<exact target>'`.
+`api post`, `api put`, `api patch` and `api delete` send raw writes immediately with no scope, preview or confirmation; never allowlist the `api` group for investigation.
+For named writes, omitting `--execute` previews, but previews can read current state and require write authorization.
 `setup hooks` changes local integrations and belongs outside investigation allowlists.
 See the [complete command/effect table](../skills/vectra-axi/SKILL.md) for the remaining surface.
