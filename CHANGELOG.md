@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.15](https://github.com/knowttl/vectra-axi/compare/v0.1.14...v0.1.15) (2026-12-01)
+
+
+### Features
+
+* add direct Vectra API write commands ([#116](https://github.com/knowttl/vectra-axi/issues/116)) ([b6f97e2](https://github.com/knowttl/vectra-axi/commit/b6f97e26fa3cbe5c1c0d82a4ee07532a67705beb))
+
 ## [0.1.14](https://github.com/knowttl/vectra-axi/compare/v0.1.13...v0.1.14) (2026-10-31)
 
 
