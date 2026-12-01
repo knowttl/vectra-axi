@@ -2,11 +2,11 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { rootCertificates } from "node:tls";
 import { AxiError } from "axi-sdk-js";
-import { secretReference, type Config, type LoadedConfig, type Profile, type SelectedProfile } from "./profiles.js";
+import { secretReference, type LoadedConfig, type SelectedProfile } from "./profiles.js";
 import type { SecretRedactor } from "./redact.js";
 import { privateFiles } from "./private-file.js";
 
-export function resolveSecret(profile: Profile, redactor: SecretRedactor, verifyAcl = false): string {
+export function resolveSecret(profile: SelectedProfile, redactor: SecretRedactor, verifyAcl = false): string {
   const ref = secretReference(profile);
   let secret: string | undefined;
   if ("env" in ref) secret = process.env[ref.env];
@@ -20,16 +20,6 @@ export function resolveSecret(profile: Profile, redactor: SecretRedactor, verify
   redactor.add(secret);
   if (!secret?.trim()) throw new AxiError("The profile's secret reference is unset or empty", "AUTH_REQUIRED", ["Provide the token or clientSecret through its SecretRef; vectra-axi does not store credentials"]);
   return secret;
-}
-
-export function registerFileSecrets(config: Config, redactor: SecretRedactor): void {
-  for (const profile of Object.values(config.profiles)) {
-    if ("file" in secretReference(profile)) {
-      try { resolveSecret(profile, redactor); } catch (error) {
-        if (!(error instanceof AxiError)) throw error;
-      }
-    }
-  }
 }
 
 export function authStatus(profile: SelectedProfile, redactor: SecretRedactor): Record<string, unknown> {

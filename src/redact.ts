@@ -11,16 +11,8 @@ export function containsRedactedPlaceholder(value: unknown): boolean {
   return false;
 }
 
-function escapePattern(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function percentEncodedPattern(secret: string): string {
-  return [...secret].map((char) => {
-    const encoded = Buffer.from(char).toString("hex").replace(/../g, "%$&")
-      .replace(/[a-f]/g, (digit) => `[${digit}${digit.toUpperCase()}]`);
-    return `(?:${encoded}|${escapePattern(char)})`;
-  }).join("");
+function urlPathSpelling(secret: string): string {
+  return [...secret].map((char) => /[/?#\\\t\n\r]/.test(char) ? char : new URL(`http://h/${char}_`).pathname.slice(1, -1)).join("");
 }
 
 // Export configurations can contain vendor-specific TLS and SASL credentials.
@@ -36,7 +28,7 @@ export function redactExportSettings(value: unknown, redactor = new SecretRedact
 export class SecretRedactor {
   readonly responseDiagnostics = new ResponseDiagnostics(this, ["RESPONSE_INVALID", "MALFORMED_RESPONSE"]);
   readonly acceptedMutationDiagnostics: Record<string, unknown>[] = [];
-  private readonly secrets = new Map<string, RegExp>();
+  private readonly secrets = new Set<string>();
   private readonly notificationStates = new Map<string, string>();
 
   // Keep secret-only changes visible to the pre-send check without exposing raw state.
@@ -70,22 +62,20 @@ export class SecretRedactor {
   }
 
   add(secret: string | undefined): void {
-    if (secret && !this.secrets.has(secret)) {
-      const spellings = new Set<string>();
-      const escaped = JSON.stringify(secret).slice(1, -1);
-      if (escaped !== secret) spellings.add(escapePattern(escaped));
+    if (secret) {
+      this.secrets.add(secret);
+      this.secrets.add(JSON.stringify(secret).slice(1, -1));
       if (secret.isWellFormed()) {
-        const form = new URLSearchParams([["", secret]]).toString().slice(1);
-        if (form !== secret) spellings.add(escapePattern(form));
-        spellings.add(percentEncodedPattern(secret));
-      } else spellings.add(escapePattern(secret));
-      this.secrets.set(secret, new RegExp([...spellings].join("|"), "g"));
+        this.secrets.add(encodeURIComponent(secret));
+        this.secrets.add(new URLSearchParams([["", secret]]).toString().slice(1));
+        this.secrets.add(urlPathSpelling(secret));
+      }
     }
   }
 
   text(value: string): string {
-    for (const [, pattern] of [...this.secrets].sort(([a], [b]) => b.length - a.length)) {
-      value = value.replace(pattern, REDACTED);
+    for (const secret of [...this.secrets].sort((a, b) => b.length - a.length)) {
+      value = value.split(secret).join(REDACTED);
     }
     return value;
   }
