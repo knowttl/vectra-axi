@@ -4,7 +4,8 @@
 
 ## Gated writes
 
-**Writes are disabled until a profile explicitly enables the matching operation.**
+**Named write commands are disabled until a profile explicitly enables the matching operation.**
+The raw [`api` write passthrough](#raw-api-writes) is not gated by profile scope, preview, confirmation or journal.
 Even previews require that scope and may read current state over the network.
 Omitting `--execute` previews without sending a mutation.
 `--dry-run` is explicit preview mode and cannot be combined with `--execute`.
@@ -190,3 +191,16 @@ QUX lockdown status requires the corresponding Microsoft Defender ATP or AD Lock
 RUX health and lockdown responses vary with subscriptions; empty or denied results do not establish that a deployment is healthy.
 Triage rules describe automation and do not establish that a detection is benign.
 
+## Raw API writes
+
+`vectra-axi api post|put|patch|delete <path>` sends one request to the selected profile's API with its credential.
+The path is absolute under `/api/v<version>/` or relative to it; pass query parameters with `--query name=value&...` and a JSON body with `--body '<json>'`.
+It needs no `writes` scope, `--execute`, `--confirm` or journal, and it does not preview or re-read state.
+`VECTRA_AXI_READ_ONLY=1` (or `true`) refuses it with `READ_ONLY` before any credential or request; unset, `0` or `false` leaves it open.
+Destinations stay on the profile origin under the versioned API root, and blocked credential routes are refused with `OPERATION_BLOCKED`.
+A non-2xx answer fails with `REQUEST_FAILED`; a lost response fails with `OUTCOME_UNKNOWN`, so read back the target before sending again.
+
+```sh
+vectra-axi api post /api/v2.5/detections/42/notes --profile onprem --body '{"note":"Investigation started"}'
+vectra-axi api delete /api/v2.5/detections/42/notes/7 --profile onprem
+```

@@ -1,6 +1,6 @@
 # vectra-axi
 
-Vectra AI QUX and RUX CLI for agents and the humans running them, with bounded reads and gated writes.
+Vectra AI QUX and RUX CLI for agents and the humans running them, with bounded reads, gated named writes and a raw API write passthrough.
 
 [![npm version](https://img.shields.io/npm/v/@knowttl/vectra-axi)](https://www.npmjs.com/package/@knowttl/vectra-axi) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![Node.js](https://img.shields.io/node/v/@knowttl/vectra-axi)](package.json) [![npm provenance](https://img.shields.io/badge/npm-provenance-verified)](https://www.npmjs.com/package/@knowttl/vectra-axi?activeTab=provenance) [![AXI](https://img.shields.io/badge/AXI-agent%20interface-blue)](https://github.com/kunchenguid/axi)
 
@@ -10,7 +10,7 @@ Vectra AI QUX and RUX CLI for agents and the humans running them, with bounded r
 
 Investigating Vectra detections through REST means handling deployment-specific routes, authentication, pagination and verbose responses in each agent session.
 vectra-axi exposes reviewed QUX and RUX operations with compact TOON output, bounded reads and actionable next steps.
-Writes require a profile allowlist, a preview and explicit execution gates.
+Named write commands require a profile allowlist, a preview and explicit execution gates; the raw `api` write passthrough does not.
 It uses Vectra APIs directly without an MCP server; an inventory entry alone never enables an operation.
 
 ## Quickstart
@@ -74,7 +74,7 @@ Keep other integrations and Codex's shared hooks setting intact.
 | `group`, `triage` | Inspect groups and manage membership and triage automation | Read / gated write | [Writes](docs/writes.md) |
 | `threat-feed`, `match` | Threat feeds, rulesets and device assignments | Read / gated write | [Writes](docs/writes.md#feeds-match-and-triage-rules) |
 | `setting`, `notification`, `proxy` | Monitoring, export, event delivery and attribution settings | Read / gated write | [Writes](docs/writes.md) |
-| `audit`, `health`, `lockdown`, `api` | Audit, health, lockdown status and allowlisted raw reads | Read | [Commands](docs/commands.md) |
+| `audit`, `health`, `lockdown`, `api` | Audit, health, lockdown status, allowlisted raw reads and raw API writes | Read / raw write | [Commands](docs/commands.md) |
 
 Deployment support is operation-specific; see the generated [command reference](docs/commands.md) and [coverage record](docs/coverage.md).
 Run `vectra-axi --help` or `vectra-axi <command> --help` for flags and examples.
@@ -82,12 +82,15 @@ Group help lists immediate choices; incomplete commands exit 2 with a focused he
 
 ## Safety
 
-vectra-axi is read-only by default, even with an upstream write-capable credential.
-Writes require hand-edited `writes.allowWrites: true` and an exact operation in `writes.operations`.
+Named write commands are disabled by default, even with an upstream write-capable credential.
+They require hand-edited `writes.allowWrites: true` and an exact operation in `writes.operations`.
 Omitting `--execute` previews; `--dry-run` explicitly previews and cannot combine with `--execute`.
 Execution requires `--execute --confirm '<exact target>'`; previews may read current state and require the allowlist too.
 `VECTRA_AXI_READ_ONLY=1` overrides every profile's write opt-in; there is no `VECTRA_AXI_ALLOW_*` environment gate.
-Mutations require a durable redacted journal; never replay an unknown outcome without reading back.
+Named mutations require a durable redacted journal; never replay an unknown outcome without reading back.
+`api post|put|patch|delete <path>` sends a raw write with the profile credential and no write scope, preview, confirmation or journal.
+Only `VECTRA_AXI_READ_ONLY=1` (or `true`) refuses it, before any credential or request; unset, `0` or `false` leaves it open.
+It stays on the profile origin under `/api/v<version>/`, and blocked credential routes stay refused.
 Pre-send re-reads detect conflicts but do not provide atomic server-side concurrency protection.
 Secrets use environment or protected-file references, never argv or inline config values; TLS verification is mandatory.
 See the [write gates and scope matrix](docs/writes.md), [upstream permissions](docs/permissions.md) and [credential handling](docs/configuration.md#profiles-and-secretrefs).
@@ -107,7 +110,7 @@ Selection follows `--profile`, `VECTRA_AXI_PROFILE`, a complete env profile, `de
 | --- | --- | --- |
 | `VECTRA_AXI_CONFIG` | Config file | Platform path above |
 | `VECTRA_AXI_PROFILE` | Profile selector | Selection above |
-| `VECTRA_AXI_READ_ONLY` | Force read-only: `1` / `true`; `0` / `false` disables override | Off; invalid values fail closed |
+| `VECTRA_AXI_READ_ONLY` | Force read-only for named and raw `api` writes: `1` / `true`; `0` / `false` disables override | Off; invalid values fail closed |
 | `VECTRA_AXI_WRITE_LOG` | Mutation journal file | `writes.log` in state directory |
 | `VECTRA_AXI_KIND` | Env profile deployment kind | Unset |
 | `VECTRA_AXI_ORIGIN` | Env profile HTTPS origin | Unset |

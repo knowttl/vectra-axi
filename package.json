@@ -2,7 +2,7 @@
   "name": "@knowttl/vectra-axi",
   "version": "0.1.14",
   "license": "MIT",
-  "description": "Vectra AI QUX and RUX CLI for agents and the humans running them, with bounded reads and gated writes.",
+  "description": "Vectra AI QUX and RUX CLI for agents and the humans running them, with bounded reads, gated named writes and a raw API write passthrough.",
   "bin": {
     "vectra-axi": "bin/vectra-axi.js",
     "vectra-axi-hook": "bin/vectra-axi-hook.js"

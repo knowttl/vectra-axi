@@ -23,7 +23,7 @@ An absent default file means unconfigured state; an invalid file or missing expl
 | `--dry-run`, `--execute`, `--confirm` | Write preview or explicitly confirmed execution |
 | `VECTRA_AXI_CONFIG` | Config path; overridden by `--config` |
 | `VECTRA_AXI_PROFILE` | Profile name; overridden by `--profile` |
-| `VECTRA_AXI_READ_ONLY` | `1` or `true` forces read-only; `0`, `false` or unset is off; other values fail closed (case-insensitive) |
+| `VECTRA_AXI_READ_ONLY` | `1` or `true` forces read-only for named and raw `api` writes; `0`, `false` or unset is off; other values fail closed (case-insensitive) |
 | `VECTRA_AXI_WRITE_LOG` | Mutation journal path; defaults to `writes.log` in the state directory |
 | `VECTRA_AXI_TOKEN` | Default token SecretRef and env profile token |
 | `VECTRA_AXI_CLIENT_SECRET` | Default clientSecret SecretRef and env profile OAuth secret |

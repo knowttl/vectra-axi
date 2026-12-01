@@ -4,6 +4,7 @@ import { AxiError, exitCodeForError, installSessionStartHooks, runAxiCli } from 
 import { encode } from "@toon-format/toon";
 import { rawFields, rawLimit, rawOperation, rawPathParams, rawQuery,
   runApiGet, type LeafResult as ApiLeafResult } from "./api-get.js";
+import { apiWriteRequest, isApiWriteLeaf, runApiWrite, type ApiWriteLeaf } from "./api-write.js";
 import { runAuditEventList, type LeafResult as AuditEventLeafResult } from "./audit-events.js";
 import { auditFlagShapes, runAuditList, type LeafResult as AuditLeafResult } from "./audits.js";
 import { healthEventFlags, healthEventRelease, healthShowFlags, runHealthEventList, runHealthList,
@@ -51,7 +52,7 @@ import { runExportSettingSet, runInternalNetworkRead, runInternalNetworkSet } fr
 import { runNotificationRead, runNotificationWrite } from "./notifications.js";
 import { threatFeedId, runThreatFeedRead, runThreatFeedWrite } from "./threat-feeds.js";
 import { runMatchRead, runMatchWrite, type MatchAction } from "./match.js";
-import { createMutationCoordinator, readOnlyForced } from "./writes.js";
+import { createMutationCoordinator, readOnlyForced, refuseReadOnlyPassthrough } from "./writes.js";
 
 const ASSIGNMENT_FIELDS = {
   "assignment list": ASSIGNMENT_LIST_FIELDS,
@@ -276,6 +277,9 @@ export async function main(argv = process.argv.slice(2), transport: RawTransport
         }
         if (invocation.leaf === "api get") {
           return runRaw(invocation.flags);
+        }
+        if (isApiWriteLeaf(invocation.leaf)) {
+          return runRawWrite(invocation.leaf, invocation.flags);
         }
         if (invocation.leaf === "group list" || invocation.leaf === "group show"
           || invocation.leaf === "group member list"
@@ -586,6 +590,13 @@ export async function main(argv = process.argv.slice(2), transport: RawTransport
     const result: ApiLeafResult = await runApiGet(session, flags);
     if (result.failed) process.exitCode = 1;
     return result.output;
+  }
+  async function runRawWrite(leaf: ApiWriteLeaf, flags: ReadonlyMap<string, string | boolean>): Promise<Record<string, unknown>> {
+    const request = apiWriteRequest(leaf, flags);
+    refuseReadOnlyPassthrough(request.method);
+    const loaded = loadConfig(flags.get("config") as string | undefined, redactor);
+    const selected = selectProfile(loaded.config, flags.get("profile") as string | undefined);
+    return runApiWrite({ request, profile: selected, configPath: loaded.path, redactor, transport });
   }
   // One dispatch for the lockdown leaf: validate the status kind, select
   // the profile, build the session on the injected transport, and return

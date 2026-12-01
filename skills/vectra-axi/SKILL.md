@@ -1,6 +1,6 @@
 ---
 name: vectra-axi
-description: "Inspect Vectra QUX and RUX detections, hosts, accounts, notes, tags, assignments, groups, health and lockdown, plus reviewed raw reads and gated writes, through token-efficient TOON output."
+description: "Inspect Vectra QUX and RUX detections, hosts, accounts, notes, tags, assignments, groups, health and lockdown, plus reviewed raw reads, gated named writes and a raw API write passthrough, through token-efficient TOON output."
 user-invocable: false
 ---
 
@@ -8,9 +8,10 @@ user-invocable: false
 
 Start investigations with the [compact agent guide](https://github.com/knowttl/vectra-axi/blob/main/docs/agent-guide.md), including `detection list --host-name <text>` for an unambiguous bounded host lookup, host-scoped detail reads, output bounds, safe commands and failure recovery.
 
-Agent-ergonomic CLI for Vectra AI, read-only by default, through token-efficient TOON output.
+Agent-ergonomic CLI for Vectra AI with token-efficient TOON output; named write commands stay disabled until a profile enables them.
 Covers QUX (on-prem v2.5) and RUX (cloud v3.4) detection, host, account, type-qualified entity, note, tag, assignment, outcome, user, group, member, triage-rule, audit, health, lockdown, detection-event and entity-scoring reads, plus the reviewed `api get` raw-read leaf over allowlisted GET operations.
-Gated writes require hand-enabled profiles; see the [write reference](https://github.com/knowttl/vectra-axi/blob/main/docs/writes.md) for shipped writes by deployment and write restrictions.
+`api post|put|patch|delete <path> [--body <json>] [--query <pairs>]` sends raw writes to the profile's API without a write scope, preview, confirmation or journal; `VECTRA_AXI_READ_ONLY=1` refuses them.
+Named gated writes require hand-enabled profiles; see the [write reference](https://github.com/knowttl/vectra-axi/blob/main/docs/writes.md) for shipped writes by deployment and write restrictions.
 
 Run commands non-interactively as `npx -y @knowttl/vectra-axi ...`: no global install needed and no interactive prompts.
 Version pinning is the installer's choice: use `npx -y @knowttl/vectra-axi@<version> ...` to select a specific release.
@@ -35,7 +36,7 @@ See [doctor guidance](https://github.com/knowttl/vectra-axi/blob/main/README.md#
 
 ## Orientation
 
-The table lists shipped commands: `native` means implemented, and the Vectra effect is `read` or gated `write`.
+The table lists shipped commands: `native` means implemented, and the Vectra effect is `read` or `write`; named writes are gated and `api` writes are not.
 See [operation coverage](https://github.com/knowttl/vectra-axi/blob/main/docs/coverage.md) for per-operation dispositions and [development guidance](https://github.com/knowttl/vectra-axi/blob/main/README.md#development--testing) for the link to contributor validation and regeneration instructions.
 
 <!-- command-registry:start -->
@@ -151,6 +152,10 @@ See [operation coverage](https://github.com/knowttl/vectra-axi/blob/main/docs/co
 | `npx -y @knowttl/vectra-axi health show` | native | read | - |
 | `npx -y @knowttl/vectra-axi health event list` | native | read | QUX: checkpoint batch; --cursor/--from continuation, no --all; RUX: checkpoint batch; --cursor/--from continuation, no --all |
 | `npx -y @knowttl/vectra-axi api get` | native | read | - |
+| `npx -y @knowttl/vectra-axi api post` | native | write | - |
+| `npx -y @knowttl/vectra-axi api put` | native | write | - |
+| `npx -y @knowttl/vectra-axi api patch` | native | write | - |
+| `npx -y @knowttl/vectra-axi api delete` | native | write | - |
 | `npx -y @knowttl/vectra-axi lockdown list` | native | read | QUX: nonpaged single response; no --all; RUX: nonpaged single response; no --all |
 <!-- command-registry:end -->
 
