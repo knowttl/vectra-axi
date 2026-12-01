@@ -1744,7 +1744,7 @@ export function parseInvocation(argv: readonly string[]): {
     if (!arg.startsWith("--")) usage(`Unexpected argument: ${arg}`);
     const [name, ...inline] = arg.slice(2).split("=");
     const flag = Object.hasOwn(allowedFlags, name!) ? allowedFlags[name!] : undefined;
-    if (!flag) usage(`Unknown flag: ${arg}`);
+    if (!flag) usage(`Unknown flag: --${name}`);
     if (flags.has(name!)) usage(`Repeated flag: --${name}`);
     let value: string | boolean = true;
     if (flag!.kind === "boolean") {

@@ -174,3 +174,31 @@ it("reports an unknown outcome when the transport fails after the request was ha
     help: expect.arrayContaining(["The request may or may not have been applied; read back the target before sending it again"]) });
   expect(calls).toHaveLength(1);
 });
+
+it("redacts a configured credential pasted into the path from the request URL echo", async () => {
+  vi.stubEnv("SENTINEL_TOKEN", 'synthetic"path=token');
+  const { calls, transport } = fake();
+  const output = await run(["api", "post", '/api/v2.5/detections/synthetic"path=token/notes', "--profile", "lab"], transport);
+  expect(calls.map(({ url }) => url)).toEqual(["https://fixture.invalid/api/v2.5/detections/synthetic%22path=token/notes"]);
+  expect(output).toMatchObject({ request: { method: "POST", url: "https://fixture.invalid/api/v2.5/detections/***redacted***/notes" } });
+  expect(JSON.stringify(output)).not.toContain("synthetic");
+});
+
+it("omits a configured credential from a rejected --path= flag", async () => {
+  const { calls, transport } = fake();
+  const output = await run(["api", "post", "--path=https://fixture.invalid/api/v2.5/detections?token=synthetic-token",
+    "--profile", "lab"], transport);
+  expect(output).toMatchObject({ code: "VALIDATION_ERROR", error: "Unknown flag: --path" });
+  expect(JSON.stringify(output)).not.toContain("synthetic-token");
+  expect(calls).toEqual([]);
+});
+
+it("redacts a configured credential pasted into a form-encoded query value from the request URL echo", async () => {
+  vi.stubEnv("CLOUD_SECRET", "synthetic secret~value");
+  const { calls, transport } = fake();
+  const output = await run(["api", "patch", "detections/42", "--profile", "cloud", "--query", "note=synthetic secret~value"], transport);
+  expect(calls.map(({ url }) => url)).toEqual(["https://fixture.invalid/oauth2/token",
+    "https://fixture.invalid/api/v3.4/detections/42?note=synthetic+secret%7Evalue"]);
+  expect(output).toMatchObject({ request: { method: "PATCH", url: "https://fixture.invalid/api/v3.4/detections/42?note=***redacted***" } });
+  expect(JSON.stringify(output)).not.toContain("synthetic");
+});
