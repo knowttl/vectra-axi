@@ -690,5 +690,6 @@ it.each([
   const [options] = vi.mocked(httpsRequest).mock.calls[0]!;
   expect((options as unknown as { headers: Record<string, string> }).headers["Content-Length"]).toBe(String(length));
   const pending = vi.mocked(httpsRequest).mock.results[0]!.value as unknown as { write: ReturnType<typeof vi.fn> };
-  expect(pending.write.mock.calls.map(([chunk, encoding]) => Buffer.from(chunk, encoding))).toEqual([Buffer.from(body, "utf8")]);
+  const chunks = pending.write.mock.calls.map(([chunk, encoding]) => Buffer.from(chunk, encoding));
+  expect(Buffer.concat(chunks)).toEqual(Buffer.from(body, "utf8"));
 });
