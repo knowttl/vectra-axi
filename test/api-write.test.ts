@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
 import { decode } from "@toon-format/toon";
 import { main } from "../src/cli.js";
+import { SecretRedactor } from "../src/redact.js";
 import type { RawTransport } from "../src/session.js";
 
 const scratch = mkdtempSync(join(import.meta.dirname, ".api-write-test-"));
@@ -193,14 +194,29 @@ it("omits a configured credential from a rejected --path= flag", async () => {
   expect(calls).toEqual([]);
 });
 
-it("redacts a configured credential pasted into a form-encoded query value from the request URL echo", async () => {
-  vi.stubEnv("CLOUD_SECRET", "synthetic secret~value");
+it.each([
+  "synthetic secret~value",
+  "synthetic+secret~value",
+  "synthetic%20secret~value",
+])("redacts the pasted query credential %s from the request URL echo", async (secret) => {
+  vi.stubEnv("CLOUD_SECRET", secret);
   const { calls, transport } = fake();
-  const output = await run(["api", "patch", "detections/42", "--profile", "cloud", "--query", "note=synthetic secret~value"], transport);
+  const output = await run(["api", "patch", "detections/42", "--profile", "cloud", "--query", `note=${secret}`], transport);
   expect(calls.map(({ url }) => url)).toEqual(["https://fixture.invalid/oauth2/token",
     "https://fixture.invalid/api/v3.4/detections/42?note=synthetic+secret%7Evalue"]);
   expect(output).toMatchObject({ request: { method: "PATCH", url: "https://fixture.invalid/api/v3.4/detections/42?note=***redacted***" } });
   expect(JSON.stringify(output)).not.toContain("synthetic");
+});
+
+it("preserves a literal plus in a path and in ordinary text", async () => {
+  vi.stubEnv("CLOUD_SECRET", "ops west");
+  const { transport } = fake();
+  const output = await run(["api", "put", "detections/ops+west", "--profile", "lab"], transport);
+  expect(output).toMatchObject({ request: { method: "PUT", url: "https://fixture.invalid/api/v2.5/detections/ops+west" } });
+
+  const redactor = new SecretRedactor();
+  redactor.add("ops west");
+  expect(redactor.text("ops+west")).toBe("ops+west");
 });
 
 it.each([

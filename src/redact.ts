@@ -11,10 +11,6 @@ export function containsRedactedPlaceholder(value: unknown): boolean {
   return false;
 }
 
-function urlPathSpelling(secret: string): string {
-  return [...secret].map((char) => /[/?#\\\t\n\r]/.test(char) ? char : new URL(`http://h/${char}_`).pathname.slice(1, -1)).join("");
-}
-
 // Export configurations can contain vendor-specific TLS and SASL credentials.
 export function redactExportSettings(value: unknown, redactor = new SecretRedactor()): unknown {
   if (Array.isArray(value)) return value.map((child) => redactExportSettings(child, redactor));
@@ -65,11 +61,7 @@ export class SecretRedactor {
     if (secret) {
       this.secrets.add(secret);
       this.secrets.add(JSON.stringify(secret).slice(1, -1));
-      if (secret.isWellFormed()) {
-        this.secrets.add(encodeURIComponent(secret));
-        this.secrets.add(new URLSearchParams([["", secret]]).toString().slice(1));
-        this.secrets.add(urlPathSpelling(secret));
-      }
+      if (secret.isWellFormed()) this.secrets.add(encodeURIComponent(secret));
     }
   }
 

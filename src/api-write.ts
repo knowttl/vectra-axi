@@ -17,7 +17,7 @@ export type ApiWriteLeaf = keyof typeof API_WRITE_METHODS;
 export type ApiWriteRequest = {
   method: MutationMethod;
   path: string;
-  query: Array<[string, string]>;
+  rawQuery: string;
   body?: string;
 };
 
@@ -74,7 +74,7 @@ export function apiWriteRequest(leaf: ApiWriteLeaf, flags: ReadonlyMap<string, s
   return {
     method: API_WRITE_METHODS[leaf],
     path: apiWritePath(leaf, flags.get("path")),
-    query: query === undefined ? [] : [...new URLSearchParams(query)],
+    rawQuery: query ?? "",
     ...(body === undefined ? {} : { body }),
   };
 }
@@ -86,14 +86,12 @@ function canonicalRoute(pathname: string): string {
 
 export function apiWriteUrl(profile: SelectedProfile, request: ApiWriteRequest): string {
   const prefix = `/api/v${profile.apiVersion}/`;
-  const path = request.path.startsWith("/") ? request.path : `${prefix}${request.path}`;
-  if (!path.startsWith(prefix)) {
+  if (request.path.startsWith("/") && !request.path.startsWith(prefix)) {
     throw new AxiError(`Refusing API path outside ${prefix}`, "DESTINATION_DENIED", [
       `Raw API writes stay under ${profile.origin}${prefix}; no credential was sent`,
     ]);
   }
-  const url = new URL(path, profile.origin);
-  for (const [name, value] of request.query) url.searchParams.append(name, value);
+  const url = buildApiWriteUrl(profile, request.path, new URLSearchParams(request.rawQuery));
   const route = canonicalRoute(url.pathname);
   const blocked = inventory.operations.find((operation) => operation.deployment === profile.kind
     && (operation.disposition === "blocked" || operation.effect === "auth-exchange")
@@ -106,6 +104,12 @@ export function apiWriteUrl(profile: SelectedProfile, request: ApiWriteRequest):
   return url.href;
 }
 
+function buildApiWriteUrl(profile: SelectedProfile, path: string, query: Iterable<[string, string]>): URL {
+  const url = new URL(path.startsWith("/") ? path : `/api/v${profile.apiVersion}/${path}`, profile.origin);
+  for (const [name, value] of query) url.searchParams.append(name, value);
+  return url;
+}
+
 export async function runApiWrite(args: {
   request: ApiWriteRequest;
   profile: SelectedProfile;
@@ -113,13 +117,16 @@ export async function runApiWrite(args: {
   redactor: SecretRedactor;
   transport: RawTransport;
 }): Promise<Record<string, unknown>> {
-  const { request, profile } = args;
+  const { request, profile, redactor } = args;
   const url = apiWriteUrl(profile, request);
-  const response = await sendPassthroughWrite({ profile, configPath: args.configPath, redactor: args.redactor,
+  const response = await sendPassthroughWrite({ profile, configPath: args.configPath, redactor,
     transport: args.transport, method: request.method, url, ...(request.body === undefined ? {} : { body: request.body }) });
+  const query = [...new URLSearchParams(redactor.text(request.rawQuery))]
+    .map(([name, value]): [string, string] => [redactor.text(name), redactor.text(value)]);
+  const echoedUrl = buildApiWriteUrl(profile, redactor.text(request.path), query);
   return {
     profile: profile.name,
-    request: { method: request.method, url },
+    request: { method: request.method, url: echoedUrl.href },
     status: response.status,
     response: response.body,
   };

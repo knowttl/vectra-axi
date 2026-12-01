@@ -275,12 +275,20 @@ it("reacquires the session's OAuth credential at expiry", async () => {
   ]);
 });
 
-function httpResponse(): EventEmitter {
+function httpResponse(bodyChunks?: Buffer[]): EventEmitter {
   const response = Object.assign(new EventEmitter(), { statusCode: 200, headers: {} });
   vi.mocked(httpsRequest).mockImplementation(((_options: unknown, callback: (response: IncomingMessage) => void) => {
+    const captureBody = (chunk?: string | Uint8Array, encoding?: BufferEncoding): void => {
+      if (bodyChunks && chunk !== undefined) {
+        bodyChunks.push(typeof chunk === "string" ? Buffer.from(chunk, encoding) : Buffer.from(chunk));
+      }
+    };
     const pending = Object.assign(new EventEmitter(), {
-      write: vi.fn(),
-      end: () => callback(response as IncomingMessage),
+      write: captureBody,
+      end: (chunk?: string | Uint8Array, encoding?: BufferEncoding) => {
+        captureBody(chunk, encoding);
+        callback(response as IncomingMessage);
+      },
       destroy: vi.fn(),
     });
     return pending as unknown as ClientRequest;
@@ -682,14 +690,13 @@ it.each([
   ["POST", "{}", 2],
 ])("frames a %s body with its UTF-8 byte length for Node", async (method, body, length) => {
   vi.useFakeTimers();
-  const response = httpResponse();
+  const chunks: Buffer[] = [];
+  const response = httpResponse(chunks);
   const result = nodeTransport()({ method: method as "DELETE" | "POST", url: "https://fixture.invalid/api/v2.5/rules",
     headers: { Authorization: "Token synthetic", "Content-Type": "application/json" }, body, tls: {} as never });
   response.emit("end");
   await result;
   const [options] = vi.mocked(httpsRequest).mock.calls[0]!;
   expect((options as unknown as { headers: Record<string, string> }).headers["Content-Length"]).toBe(String(length));
-  const pending = vi.mocked(httpsRequest).mock.results[0]!.value as unknown as { write: ReturnType<typeof vi.fn> };
-  const chunks = pending.write.mock.calls.map(([chunk, encoding]) => Buffer.from(chunk, encoding));
   expect(Buffer.concat(chunks)).toEqual(Buffer.from(body, "utf8"));
 });

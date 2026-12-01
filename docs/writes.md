@@ -205,7 +205,8 @@ Blocked credential-export routes and the versioned QUX OAuth token route (`/api/
 Use a path with no query string, fragment, empty interior segment, `.` or `..` segment, or encoded `/` or `\\`.
 Query names and values pass through as given after standard form decoding.
 The output echoes the request method and URL.
-A registered credential pasted into the path or query appears there as `***redacted***`; registered credentials are the selected profile's credential and every environment-referenced credential.
+A registered credential pasted into the path or query value appears there as `***redacted***`, including when form decoding changes the query value.
+Registered credentials include the selected profile's credential and environment-referenced credentials.
 The path is positional, so an extra argument or an unknown flag such as `--path=...` fails with `VALIDATION_ERROR` without echoing its value.
 A 401 fails with `AUTH_FAILED`, a 403 with `ACCESS_DENIED` and any other non-2xx answer with `REQUEST_FAILED`; a lost response fails with `OUTCOME_UNKNOWN`, so read back the target before sending again.
 
