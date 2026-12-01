@@ -111,6 +111,6 @@ Note add/edit/delete/bulk-add, tag set/bulk-set/bulk-delete, detection triage/fi
 Feed, Match, setting, notification and proxy mutations also change state; some alter monitoring, suppress detections, redirect data or reboot devices.
 Named writes require hand-enabled profile operations; execution additionally requires `--execute --confirm '<exact target>'`.
 `api post`, `api put`, `api patch` and `api delete` send raw writes immediately with no scope, preview or confirmation; never allowlist the `api` group for investigation.
-Omitting `--execute` previews, but previews can read current state and require write authorization.
+For named writes, omitting `--execute` previews, but previews can read current state and require write authorization.
 `setup hooks` changes local integrations and belongs outside investigation allowlists.
 See the [complete command/effect table](../skills/vectra-axi/SKILL.md) for the remaining surface.

@@ -88,7 +88,7 @@ const PAIR_KEY = /^[A-Za-z0-9_]+$/;
 // with `&`. Values are percent-decoded once before the session encodes them
 // for transport; plus signs remain literal. The server applies filters,
 // while field selectors and route bindings retain the session's policy.
-export function parsePairs(raw: string, flag: string): Array<[string, string]> {
+function parsePairs(raw: string, flag: string): Array<[string, string]> {
   const pairs = raw.split("&").map((pair) => pair.trim()).filter(Boolean);
   if (pairs.length === 0) {
     invalid(`--${flag} needs at least one name=value pair`, `Example: --${flag} state=active`);

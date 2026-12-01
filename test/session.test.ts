@@ -676,3 +676,17 @@ it("accepts a single trailing-slash variation but refuses a different RUX route"
     .toThrow(expect.objectContaining({ code: "DESTINATION_DENIED" }));
   expect(transport).not.toHaveBeenCalled();
 });
+
+it.each([
+  ["DELETE", '{"rule_ids":[7],"note":"café"}', 31],
+  ["POST", "{}", 2],
+])("frames a %s body with its UTF-8 byte length for Node", async (method, body, length) => {
+  vi.useFakeTimers();
+  const response = httpResponse();
+  const result = nodeTransport()({ method: method as "DELETE" | "POST", url: "https://fixture.invalid/api/v2.5/rules",
+    headers: { Authorization: "Token synthetic", "Content-Type": "application/json" }, body, tls: {} as never });
+  response.emit("end");
+  await result;
+  const [options] = vi.mocked(httpsRequest).mock.calls[0]!;
+  expect((options as unknown as { headers: Record<string, string> }).headers["Content-Length"]).toBe(String(length));
+});

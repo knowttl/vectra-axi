@@ -80,6 +80,12 @@ it("resolves a relative path under the RUX API version and appends query pairs",
   ]);
 });
 
+it("passes free-form query names and empty values through unchanged", async () => {
+  const { calls, transport } = fake();
+  await run(["api", "post", "detections/42/notes", "--profile", "lab", "--query", "dry-run=true&mode=&tag=a%20b"], transport);
+  expect(calls.map(({ url }) => new URL(url).searchParams.toString())).toEqual(["dry-run=true&mode=&tag=a+b"]);
+});
+
 it.each(["0", "false", "FALSE"])("sends the write when VECTRA_AXI_READ_ONLY is %j", async (value) => {
   vi.stubEnv("VECTRA_AXI_READ_ONLY", value);
   const { calls, transport } = fake();
@@ -113,6 +119,10 @@ it.each([
   ["/api/v2.5/detections?state=active", "VALIDATION_ERROR"],
   ["/api/v2.5//detections", "VALIDATION_ERROR"],
   ["/api/v2.5/sensor_token", "OPERATION_BLOCKED"],
+  ["/api/v2.5/sensor%5Ftoken", "OPERATION_BLOCKED"],
+  ["/api/v2.5/settings/aws%5Fconnectors", "OPERATION_BLOCKED"],
+  ["/api/v2.5/oauth2/token", "OPERATION_BLOCKED"],
+  ["/api/v2.5/oauth2%2Ftoken", "VALIDATION_ERROR"],
   ["settings/aws_connectors/", "OPERATION_BLOCKED"],
 ])("refuses %s with %s before any HTTP", async (path, code) => {
   const { calls, transport } = fake();

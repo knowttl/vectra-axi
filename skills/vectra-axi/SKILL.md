@@ -10,7 +10,7 @@ Start investigations with the [compact agent guide](https://github.com/knowttl/v
 
 Agent-ergonomic CLI for Vectra AI with token-efficient TOON output; named write commands stay disabled until a profile enables them.
 Covers QUX (on-prem v2.5) and RUX (cloud v3.4) detection, host, account, type-qualified entity, note, tag, assignment, outcome, user, group, member, triage-rule, audit, health, lockdown, detection-event and entity-scoring reads, plus the reviewed `api get` raw-read leaf over allowlisted GET operations.
-`api post|put|patch|delete <path> [--body <json>] [--query <pairs>]` sends raw writes to the profile's API without a write scope, preview, confirmation or journal; `VECTRA_AXI_READ_ONLY=1` refuses them.
+`npx -y @knowttl/vectra-axi api post|put|patch|delete <path> [--body <json>] [--query <pairs>]` sends raw writes to the profile's API without a write scope, preview, confirmation or journal; `VECTRA_AXI_READ_ONLY=1` refuses them.
 Named gated writes require hand-enabled profiles; see the [write reference](https://github.com/knowttl/vectra-axi/blob/main/docs/writes.md) for shipped writes by deployment and write restrictions.
 
 Run commands non-interactively as `npx -y @knowttl/vectra-axi ...`: no global install needed and no interactive prompts.
@@ -207,8 +207,10 @@ See [configuration](https://github.com/knowttl/vectra-axi/blob/main/docs/configu
 
 ## Safety
 
-Read-only by default. Every write previews first and sends only with `--execute` plus a typed `--confirm` naming the exact target; the profile must hand-enable the operation in its `writes` scope, and `VECTRA_AXI_READ_ONLY=1` forces read-only for the whole process.
-Unknown outcomes are never replayed: ambiguous timeouts report the audit id with read-back guidance instead of resending.
+Named write commands are disabled by default. Every named write previews first and sends only with `--execute` plus a typed `--confirm` naming the exact target; the profile must hand-enable the operation in its `writes` scope.
+`npx -y @knowttl/vectra-axi api post|put|patch|delete <path>` sends immediately with no scope, preview, confirmation or audit journal; read back the target after it.
+`VECTRA_AXI_READ_ONLY=1` refuses both named and raw `api` writes for the whole process.
+Unknown outcomes are never replayed: ambiguous named-write timeouts report the audit id, and ambiguous raw writes report `OUTCOME_UNKNOWN`, with read-back guidance instead of resending.
 Known secret values are scrubbed from output and error metadata.
 See [configuration](https://github.com/knowttl/vectra-axi/blob/main/docs/configuration.md) for generation-specific authorization and credential behavior.
 Host 7 and account 7 are different objects: `entity show` requires `--type host|account`.

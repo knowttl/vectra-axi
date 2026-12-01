@@ -198,9 +198,11 @@ The path is absolute under `/api/v<version>/` or relative to it; pass query para
 It needs no `writes` scope, `--execute`, `--confirm` or journal, and it does not preview or re-read state.
 `VECTRA_AXI_READ_ONLY=1` (or `true`) refuses it with `READ_ONLY` before loading configuration, resolving credentials or sending a request.
 See [configuration](configuration.md#paths-and-selection) for accepted values and how invalid values fail closed.
-Destinations stay on the profile origin under the versioned API root, and blocked credential routes are refused with `OPERATION_BLOCKED`.
-Use a path with no query string, fragment, empty interior segment, or `.` or `..` segment.
-A non-2xx answer fails with `REQUEST_FAILED`; a lost response fails with `OUTCOME_UNKNOWN`, so read back the target before sending again.
+Destinations stay on the profile origin under the versioned API root.
+Blocked credential-export routes and the OAuth token route are refused with `OPERATION_BLOCKED`, including percent-encoded spellings.
+Use a path with no query string, fragment, empty interior segment, `.` or `..` segment, or encoded `/` or `\\`.
+Query names and values pass through as given after standard form decoding.
+A 401 fails with `AUTH_FAILED`, a 403 with `ACCESS_DENIED` and any other non-2xx answer with `REQUEST_FAILED`; a lost response fails with `OUTCOME_UNKNOWN`, so read back the target before sending again.
 
 ```sh
 vectra-axi api post /api/v2.5/detections/42/notes --profile onprem --body '{"note":"Investigation started"}'

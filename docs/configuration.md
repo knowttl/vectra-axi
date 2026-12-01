@@ -96,7 +96,8 @@ Credentials remain in invocation memory.
 `applianceRelease` is optional on QUX and enables applicable release checks.
 An optional `caBundle` on either kind points to a PEM CA bundle, resolved relative to the config file.
 It extends system trust while retaining certificate and hostname verification.
-Requests, redirects, and continuation links are constrained to the profile origin and the authorized operation's route and query keys.
+Named reads, redirects, continuation links and named writes are constrained to the profile origin and the authorized operation's route and query keys.
+Raw `api` writes are constrained to the profile origin and its versioned API root, with free paths and query keys.
 The HTTP adapter applies a 30-second request deadline and an 8 MiB response limit.
 
 ## Doctor

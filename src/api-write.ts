@@ -1,5 +1,4 @@
 import { AxiError } from "axi-sdk-js";
-import { parsePairs } from "./api-get.js";
 import { inventory } from "./catalogue.js";
 import type { LoadedConfig, SelectedProfile } from "./profiles.js";
 import type { SecretRedactor } from "./redact.js";
@@ -50,8 +49,8 @@ function apiWritePath(leaf: ApiWriteLeaf, raw: string | boolean | undefined): st
     } catch {
       invalid(`Invalid API path encoding: ${raw}`, "Use valid percent-encoded path segments");
     }
-    if (!decoded || decoded === "." || decoded === "..") {
-      invalid(`Invalid API path: ${raw}`, "API paths cannot contain empty, . or .. segments");
+    if (!decoded || decoded === "." || decoded === ".." || /[/\\]/.test(decoded)) {
+      invalid(`Invalid API path: ${raw}`, "API paths cannot contain empty, . or .. segments or encoded separators");
     }
   }
   return raw;
@@ -75,15 +74,14 @@ export function apiWriteRequest(leaf: ApiWriteLeaf, flags: ReadonlyMap<string, s
   return {
     method: API_WRITE_METHODS[leaf],
     path: apiWritePath(leaf, flags.get("path")),
-    query: query === undefined ? [] : parsePairs(query, "query"),
+    query: query === undefined ? [] : [...new URLSearchParams(query)],
     ...(body === undefined ? {} : { body }),
   };
 }
 
-function routePattern(template: string): RegExp {
-  const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const trimmed = template.length > 1 && template.endsWith("/") ? template.slice(0, -1) : template;
-  return new RegExp(`^${trimmed.split(/\{[A-Za-z0-9_]+\}/).map(escape).join("[^/]+")}/?$`);
+function canonicalRoute(pathname: string): string {
+  const route = pathname.split("/").map((segment) => decodeURIComponent(segment)).join("/");
+  return route.length > 1 && route.endsWith("/") ? route.slice(0, -1) : route;
 }
 
 export function apiWriteUrl(profile: SelectedProfile, request: ApiWriteRequest): string {
@@ -96,10 +94,12 @@ export function apiWriteUrl(profile: SelectedProfile, request: ApiWriteRequest):
   }
   const url = new URL(path, profile.origin);
   for (const [name, value] of request.query) url.searchParams.append(name, value);
-  const blocked = inventory.operations.find((operation) => operation.disposition === "blocked"
-    && operation.deployment === profile.kind && routePattern(operation.path).test(url.pathname));
+  const route = canonicalRoute(url.pathname);
+  const blocked = inventory.operations.find((operation) => operation.deployment === profile.kind
+    && (operation.disposition === "blocked" || operation.effect === "auth-exchange")
+    && canonicalRoute(operation.path) === route);
   if (blocked) {
-    throw new AxiError(`Refusing sensitive Vectra route: ${url.pathname}`, "OPERATION_BLOCKED", [
+    throw new AxiError(`Refusing sensitive Vectra route: ${route}`, "OPERATION_BLOCKED", [
       "Credential, token and secret routes stay blocked on every surface, including raw writes",
     ]);
   }

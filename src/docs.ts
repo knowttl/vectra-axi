@@ -147,7 +147,7 @@ export function coverageDocument(): string {
     "The `implemented` disposition records tested internal OAuth exchanges with no command leaf;",
     "other operations remain planned, blocked or unreviewed until their own slices ship.",
     "The reviewed `api get` raw-read leaf serves the allowlisted GET operations marked `raw` below.",
-    "The `api post`, `api put`, `api patch` and `api delete` passthrough leaves send writes to any API path under the profile's version root, except blocked credential routes, without a write scope; `VECTRA_AXI_READ_ONLY=1` refuses them.",
+    "The `api post`, `api put`, `api patch` and `api delete` passthrough leaves send writes to any API path under the profile's version root, except blocked credential and OAuth token routes, without a write scope; `VECTRA_AXI_READ_ONLY=1` refuses them.",
     "",
     "## Counts",
     "",
