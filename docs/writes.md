@@ -204,7 +204,9 @@ Paths outside the profile's versioned API root, including the unversioned `/oaut
 Blocked credential-export routes and the versioned QUX OAuth token route (`/api/v2.5/oauth2/token`) are refused with `OPERATION_BLOCKED`, including percent-encoded spellings.
 Use a path with no query string, fragment, empty interior segment, `.` or `..` segment, or encoded `/` or `\\`.
 Query names and values pass through as given after standard form decoding.
-The output echoes the request method and URL, with any configured credential in the path or query, including its percent-encoded and form-encoded spellings, shown as `***redacted***`.
+The output echoes the request method and URL, with configured credentials in the path or query shown as `***redacted***`.
+This includes mixed literal and percent-encoded paths, either case of hexadecimal digits, and form-encoded query parameters.
+The invocation also registers credentials from readable private files referenced by other profiles for redaction.
 A 401 fails with `AUTH_FAILED`, a 403 with `ACCESS_DENIED` and any other non-2xx answer with `REQUEST_FAILED`; a lost response fails with `OUTCOME_UNKNOWN`, so read back the target before sending again.
 
 ```sh

@@ -1741,10 +1741,10 @@ export function parseInvocation(argv: readonly string[]): {
       argument = arg;
       continue;
     }
-    if (!arg.startsWith("--")) usage(`Unexpected argument: ${arg}`);
+    if (!arg.startsWith("--")) usage(entry?.argument ? "Unexpected argument" : `Unexpected argument: ${arg}`);
     const [name, ...inline] = arg.slice(2).split("=");
     const flag = Object.hasOwn(allowedFlags, name!) ? allowedFlags[name!] : undefined;
-    if (!flag) usage(`Unknown flag: --${name}`);
+    if (!flag) usage(entry?.argument ? "Unknown flag" : `Unknown flag: --${name}`);
     if (flags.has(name!)) usage(`Repeated flag: --${name}`);
     let value: string | boolean = true;
     if (flag!.kind === "boolean") {

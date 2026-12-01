@@ -188,7 +188,7 @@ it("omits a configured credential from a rejected --path= flag", async () => {
   const { calls, transport } = fake();
   const output = await run(["api", "post", "--path=https://fixture.invalid/api/v2.5/detections?token=synthetic-token",
     "--profile", "lab"], transport);
-  expect(output).toMatchObject({ code: "VALIDATION_ERROR", error: "Unknown flag: --path" });
+  expect(output).toMatchObject({ code: "VALIDATION_ERROR", error: "Unknown flag" });
   expect(JSON.stringify(output)).not.toContain("synthetic-token");
   expect(calls).toEqual([]);
 });
@@ -201,4 +201,67 @@ it("redacts a configured credential pasted into a form-encoded query value from 
     "https://fixture.invalid/api/v3.4/detections/42?note=synthetic+secret%7Evalue"]);
   expect(output).toMatchObject({ request: { method: "PATCH", url: "https://fixture.invalid/api/v3.4/detections/42?note=***redacted***" } });
   expect(JSON.stringify(output)).not.toContain("synthetic");
+});
+
+it.each([
+  ["put", "synthetic%22path%3dtoken", 'synthetic"path=token'],
+  ["patch", "%73yntheti%63%22path=token", 'synthetic"path=token'],
+  ["delete", "s%F0%9f%94%91cret", "s🔑cret"],
+])("redacts equivalent path encodings on api %s without changing the sent URL", async (leaf, spelling, credential) => {
+  vi.stubEnv("SENTINEL_TOKEN", credential);
+  const { calls, transport } = fake();
+  const output = await run(["api", leaf, `detections/${spelling}/notes`, "--profile", "lab"], transport);
+  expect(calls.map(({ url }) => url)).toEqual([`https://fixture.invalid/api/v2.5/detections/${spelling}/notes`]);
+  expect(output).toMatchObject({ request: { url: "https://fixture.invalid/api/v2.5/detections/***redacted***/notes" } });
+});
+
+it.each([
+  ["post", "synthetic-token", "Unexpected argument"],
+  ["put", "--synthetic-token", "Unknown flag"],
+  ["patch", "--synthetic-token=ignored", "Unknown flag"],
+  ["delete", "-synthetic-token", "Unexpected argument"],
+])("omits unchecked operands from api %s parser errors", async (leaf, operand, error) => {
+  const { calls, transport } = fake();
+  const output = await run(["api", leaf, "detections/42", operand, "--profile", "lab"], transport);
+  expect(output).toMatchObject({ code: "VALIDATION_ERROR", error });
+  expect(JSON.stringify(output)).not.toContain("synthetic-token");
+  expect(calls).toEqual([]);
+});
+
+it("redacts readable file credentials from unselected token and OAuth profiles", async () => {
+  const tokenFile = join(scratch, "other-token");
+  const secretFile = join(scratch, "other-secret");
+  writeFileSync(tokenFile, "\uFEFFsynthetic-file=token\n", { mode: 0o600 });
+  writeFileSync(secretFile, "synthetic file~secret\n", { mode: 0o600 });
+  writeFileSync(configPath, JSON.stringify({ version: 1, profiles: {
+    lab: qux,
+    otherToken: { ...qux, tokenEnv: undefined, token: { file: tokenFile } },
+    otherOAuth: { ...rux, secretEnv: undefined, clientSecret: { file: secretFile } },
+    missing: { ...qux, tokenEnv: undefined, token: { file: join(scratch, "missing") } },
+  } }));
+  const { calls, transport } = fake({ status: 200, bodyText: JSON.stringify({
+    echoed: ["synthetic-file=token", "synthetic file~secret", "synthetic-file%3dtoken"],
+  }) });
+  const output = await run(["api", "post", "detections/synthetic-file%3dtoken", "--profile", "lab",
+    "--query", "note=synthetic+file%7Esecret"], transport);
+  expect(calls.map(({ url, headers }) => [url, headers.Authorization])).toEqual([
+    ["https://fixture.invalid/api/v2.5/detections/synthetic-file%3dtoken?note=synthetic+file%7Esecret", "Token synthetic-token"],
+  ]);
+  expect(output).toMatchObject({
+    request: { url: "https://fixture.invalid/api/v2.5/detections/***redacted***?note=***redacted***" },
+    response: { echoed: ["***redacted***", "***redacted***", "***redacted***"] },
+  });
+});
+
+it.each([["\t", "%09"], ["\n", "%0a"]])("redacts encoded controls for the credential %j without corrupting output", async (credential, spelling) => {
+  vi.stubEnv("CLOUD_SECRET", credential);
+  const { calls, transport } = fake();
+  const output = await run(["api", "post", `detections/${spelling}`, "--profile", "lab"], transport);
+  expect(calls.map(({ url }) => url)).toEqual([`https://fixture.invalid/api/v2.5/detections/${spelling}`]);
+  expect(output).toEqual({
+    profile: "lab",
+    request: { method: "POST", url: "https://fixture.invalid/api/v2.5/detections/***redacted***" },
+    status: 200,
+    response: { ok: true },
+  });
 });

@@ -36,7 +36,7 @@ import { runEntityClose } from "./entity-close.js";
 import { noteEntryId, runNoteDelete, runNoteEdit } from "./note-edit.js";
 import { configPath, envProfile, loadConfig, selectProfile } from "./profiles.js";
 import { SKILL_HINT_LINE, needsSkillHint } from "./skill-hint.js";
-import { authStatus } from "./auth.js";
+import { authStatus, registerFileSecrets } from "./auth.js";
 import { SecretRedactor } from "./redact.js";
 import { createSession, nodeTransport, type RawTransport } from "./session.js";
 import { runTagBulk, type BulkTagAction } from "./tags-bulk.js";
@@ -81,8 +81,9 @@ export async function main(argv = process.argv.slice(2), transport: RawTransport
   const redactor = new SecretRedactor();
   redactor.add(process.env.VECTRA_AXI_TOKEN);
   redactor.add(process.env.VECTRA_AXI_CLIENT_SECRET);
+  const rawWrite = () => isApiWriteLeaf(invocation?.leaf ?? `${argv[0]} ${argv[1]}`);
   const stdout = {
-    write: (chunk: string) => process.stdout.write(redactor.text(chunk)),
+    write: (chunk: string) => process.stdout.write(rawWrite() ? chunk : redactor.text(chunk)),
     on: process.stdout.on.bind(process.stdout),
   };
   await runAxiCli({
@@ -301,11 +302,13 @@ export async function main(argv = process.argv.slice(2), transport: RawTransport
     try {
       const result = await work();
       // Collection failures retain rows and return an error code instead of throwing.
-      return result && typeof result === "object"
-        ? Object.assign(result, redactor.value({
+      if (result && typeof result === "object") {
+        Object.assign(result, redactor.value({
           ...redactor.responseDiagnostics.forError(result),
           ...(redactor.acceptedMutationDiagnostics.length ? { warnings: redactor.acceptedMutationDiagnostics } : {}),
-        })) : result;
+        }));
+      }
+      return rawWrite() ? redactor.value(result) as T : result;
     } catch (error) {
       return redactor.boundary((): T => { throw error; });
     }
@@ -595,6 +598,7 @@ export async function main(argv = process.argv.slice(2), transport: RawTransport
     const request = apiWriteRequest(leaf, flags);
     refuseReadOnlyPassthrough(request.method);
     const loaded = loadConfig(flags.get("config") as string | undefined, redactor);
+    registerFileSecrets(loaded.config, redactor);
     const selected = selectProfile(loaded.config, flags.get("profile") as string | undefined);
     return runApiWrite({ request, profile: selected, configPath: loaded.path, redactor, transport });
   }
