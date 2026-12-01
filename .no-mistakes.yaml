@@ -13,6 +13,7 @@ document:
     inventory/capabilities.json and src/inventory/schema.ts own capability records and validation.
     Keep future capabilities explicitly planned; an inventory route never claims runtime support.
 review:
+  max_fix_rounds: 2
   path_instructions:
     - path: "**"
       instructions: |
