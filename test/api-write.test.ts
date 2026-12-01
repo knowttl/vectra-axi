@@ -74,7 +74,7 @@ it("resolves a relative path under the RUX API version and appends query pairs",
   await run(["api", "patch", "detections/42/close/", "--profile", "cloud", "--query", "force=true&note=R%26D",
     "--body", '{"reason":"remediated"}'], transport);
   expect(calls.map(({ method, url, body }) => ({ method, url, body }))).toEqual([
-    { method: "POST", url: "https://fixture.invalid/oauth2/token", body: expect.any(String) },
+    { method: "POST", url: "https://fixture.invalid/oauth2/token", body: "grant_type=client_credentials" },
     { method: "PATCH", url: "https://fixture.invalid/api/v3.4/detections/42/close/?force=true&note=R%26D",
       body: '{"reason":"remediated"}' },
   ]);
@@ -128,6 +128,19 @@ it.each([
   const { calls, transport } = fake();
   const output = await run(["api", "post", path, "--profile", "lab"], transport);
   expect(output).toMatchObject({ code });
+  expect(calls).toEqual([]);
+});
+
+it.each([
+  ["post", "https://synthetic-token@fixture.invalid/api/v2.5/detections", "VALIDATION_ERROR"],
+  ["put", "/api/v2.5/synthetic-token%zz", "VALIDATION_ERROR"],
+  ["patch", "/api/v2.5/synthetic-token/../users", "VALIDATION_ERROR"],
+  ["delete", "/api/v3.4/synthetic-token", "DESTINATION_DENIED"],
+])("omits the credential from the rejected api %s path", async (leaf, path, code) => {
+  const { calls, transport } = fake();
+  const output = await run(["api", leaf, path, "--profile", "lab"], transport);
+  expect(output).toMatchObject({ code });
+  expect(JSON.stringify(output)).not.toContain("synthetic-token");
   expect(calls).toEqual([]);
 });
 

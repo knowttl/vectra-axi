@@ -4012,14 +4012,14 @@ Network command; reads one allowlisted QUX or RUX GET operation through the conf
 
 ## api post
 
-Send one raw POST to an API path on the selected QUX or RUX profile; refused only when VECTRA_AXI_READ_ONLY is true
+Send one raw POST to a permitted API path on the selected QUX or RUX profile. Set VECTRA_AXI_READ_ONLY=1 to disable writes.
 
 Network command; sends one raw request to a QUX or RUX API path through the configured profile with no write scope, preview, confirmation or journal; `VECTRA_AXI_READ_ONLY=1` refuses it.
 
 ```json
 {
   "command": "vectra-axi api post",
-  "description": "Send one raw POST to an API path on the selected QUX or RUX profile; refused only when VECTRA_AXI_READ_ONLY is true",
+  "description": "Send one raw POST to a permitted API path on the selected QUX or RUX profile. Set VECTRA_AXI_READ_ONLY=1 to disable writes.",
   "flags": {
     "--help": "Show concise help; default false",
     "--profile <name>": "Select a profile by name; default environment, config default, then sole profile",
@@ -4043,14 +4043,14 @@ Network command; sends one raw request to a QUX or RUX API path through the conf
 
 ## api put
 
-Send one raw PUT to an API path on the selected QUX or RUX profile; refused only when VECTRA_AXI_READ_ONLY is true
+Send one raw PUT to a permitted API path on the selected QUX or RUX profile. Set VECTRA_AXI_READ_ONLY=1 to disable writes.
 
 Network command; sends one raw request to a QUX or RUX API path through the configured profile with no write scope, preview, confirmation or journal; `VECTRA_AXI_READ_ONLY=1` refuses it.
 
 ```json
 {
   "command": "vectra-axi api put",
-  "description": "Send one raw PUT to an API path on the selected QUX or RUX profile; refused only when VECTRA_AXI_READ_ONLY is true",
+  "description": "Send one raw PUT to a permitted API path on the selected QUX or RUX profile. Set VECTRA_AXI_READ_ONLY=1 to disable writes.",
   "flags": {
     "--help": "Show concise help; default false",
     "--profile <name>": "Select a profile by name; default environment, config default, then sole profile",
@@ -4073,14 +4073,14 @@ Network command; sends one raw request to a QUX or RUX API path through the conf
 
 ## api patch
 
-Send one raw PATCH to an API path on the selected QUX or RUX profile; refused only when VECTRA_AXI_READ_ONLY is true
+Send one raw PATCH to a permitted API path on the selected QUX or RUX profile. Set VECTRA_AXI_READ_ONLY=1 to disable writes.
 
 Network command; sends one raw request to a QUX or RUX API path through the configured profile with no write scope, preview, confirmation or journal; `VECTRA_AXI_READ_ONLY=1` refuses it.
 
 ```json
 {
   "command": "vectra-axi api patch",
-  "description": "Send one raw PATCH to an API path on the selected QUX or RUX profile; refused only when VECTRA_AXI_READ_ONLY is true",
+  "description": "Send one raw PATCH to a permitted API path on the selected QUX or RUX profile. Set VECTRA_AXI_READ_ONLY=1 to disable writes.",
   "flags": {
     "--help": "Show concise help; default false",
     "--profile <name>": "Select a profile by name; default environment, config default, then sole profile",
@@ -4104,14 +4104,14 @@ Network command; sends one raw request to a QUX or RUX API path through the conf
 
 ## api delete
 
-Send one raw DELETE to an API path on the selected QUX or RUX profile; refused only when VECTRA_AXI_READ_ONLY is true
+Send one raw DELETE to a permitted API path on the selected QUX or RUX profile. Set VECTRA_AXI_READ_ONLY=1 to disable writes.
 
 Network command; sends one raw request to a QUX or RUX API path through the configured profile with no write scope, preview, confirmation or journal; `VECTRA_AXI_READ_ONLY=1` refuses it.
 
 ```json
 {
   "command": "vectra-axi api delete",
-  "description": "Send one raw DELETE to an API path on the selected QUX or RUX profile; refused only when VECTRA_AXI_READ_ONLY is true",
+  "description": "Send one raw DELETE to a permitted API path on the selected QUX or RUX profile. Set VECTRA_AXI_READ_ONLY=1 to disable writes.",
   "flags": {
     "--help": "Show concise help; default false",
     "--profile <name>": "Select a profile by name; default environment, config default, then sole profile",

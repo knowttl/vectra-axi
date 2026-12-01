@@ -35,7 +35,7 @@ function apiWritePath(leaf: ApiWriteLeaf, raw: string | boolean | undefined): st
       `Example: vectra-axi ${leaf} /api/v2.5/detections/42/notes --body '{"note":"text"}'`);
   }
   if (raw.includes("://") || /[\s\x00-\x1f\x7f\\?#]/.test(raw)) {
-    invalid(`Invalid API path: ${raw}`,
+    invalid("Invalid API path",
       "Pass an API path such as /api/v2.5/detections/42 or detections/42, without a host, query string or fragment",
       "Use --query name=value pairs joined with & for query parameters");
   }
@@ -47,10 +47,10 @@ function apiWritePath(leaf: ApiWriteLeaf, raw: string | boolean | undefined): st
     try {
       decoded = decodeURIComponent(segment);
     } catch {
-      invalid(`Invalid API path encoding: ${raw}`, "Use valid percent-encoded path segments");
+      invalid("Invalid API path encoding", "Use valid percent-encoded path segments");
     }
     if (!decoded || decoded === "." || decoded === ".." || /[/\\]/.test(decoded)) {
-      invalid(`Invalid API path: ${raw}`, "API paths cannot contain empty, . or .. segments or encoded separators");
+      invalid("Invalid API path", "API paths cannot contain empty, . or .. segments or encoded separators");
     }
   }
   return raw;
@@ -88,7 +88,7 @@ export function apiWriteUrl(profile: SelectedProfile, request: ApiWriteRequest):
   const prefix = `/api/v${profile.apiVersion}/`;
   const path = request.path.startsWith("/") ? request.path : `${prefix}${request.path}`;
   if (!path.startsWith(prefix)) {
-    throw new AxiError(`Refusing API path outside ${prefix}: ${request.path}`, "DESTINATION_DENIED", [
+    throw new AxiError(`Refusing API path outside ${prefix}`, "DESTINATION_DENIED", [
       `Raw API writes stay under ${profile.origin}${prefix}; no credential was sent`,
     ]);
   }
@@ -99,7 +99,7 @@ export function apiWriteUrl(profile: SelectedProfile, request: ApiWriteRequest):
     && (operation.disposition === "blocked" || operation.effect === "auth-exchange")
     && canonicalRoute(operation.path) === route);
   if (blocked) {
-    throw new AxiError(`Refusing sensitive Vectra route: ${route}`, "OPERATION_BLOCKED", [
+    throw new AxiError("Refusing sensitive Vectra route", "OPERATION_BLOCKED", [
       "Credential, token and secret routes stay blocked on every surface, including raw writes",
     ]);
   }

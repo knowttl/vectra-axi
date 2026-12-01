@@ -199,7 +199,8 @@ It needs no `writes` scope, `--execute`, `--confirm` or journal, and it does not
 `VECTRA_AXI_READ_ONLY=1` (or `true`) refuses it with `READ_ONLY` before loading configuration, resolving credentials or sending a request.
 See [configuration](configuration.md#paths-and-selection) for accepted values and how invalid values fail closed.
 Destinations stay on the profile origin under the versioned API root.
-Blocked credential-export routes and the OAuth token route are refused with `OPERATION_BLOCKED`, including percent-encoded spellings.
+Paths outside the profile's versioned API root, including the unversioned `/oauth2/token` path, are refused with `DESTINATION_DENIED`.
+Blocked credential-export routes and the versioned QUX OAuth token route (`/api/v2.5/oauth2/token`) are refused with `OPERATION_BLOCKED`, including percent-encoded spellings.
 Use a path with no query string, fragment, empty interior segment, `.` or `..` segment, or encoded `/` or `\\`.
 Query names and values pass through as given after standard form decoding.
 A 401 fails with `AUTH_FAILED`, a 403 with `ACCESS_DENIED` and any other non-2xx answer with `REQUEST_FAILED`; a lost response fails with `OUTCOME_UNKNOWN`, so read back the target before sending again.

@@ -32,7 +32,7 @@ type Argument = { name: string; description: string };
 
 function apiWriteEntry(method: string, examples: readonly string[]) {
   return {
-    description: `Send one raw ${method} to an API path on the selected QUX or RUX profile; refused only when VECTRA_AXI_READ_ONLY is true`,
+    description: `Send one raw ${method} to a permitted API path on the selected QUX or RUX profile. Set VECTRA_AXI_READ_ONLY=1 to disable writes.`,
     argument: { name: "path", description: "API path under /api/v<version>/, absolute or relative to it, without a query string (required)" },
     flags: {
       ...globals,
