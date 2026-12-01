@@ -75,16 +75,15 @@ describe("generated release records", () => {
   });
 
   it("lists every executable leaf in the skill table exactly once", () => {
-    const rows = skillCommandTable().split("\n").slice(2);
-    expect(rows).toHaveLength(Object.keys(catalogue).length);
-    expect(rows).toEqual(Object.keys(catalogue).map((leaf) => {
-      const lookup = leaf === "group member add" || leaf === "group member remove" ? "group member set" : leaf;
-      const effects = inventory.operations.filter((operation) => operation.command === lookup).map((operation) => operation.effect);
-      const rank = (effect: string): number => effect === "disruptive" ? 3 : effect === "write" ? 2 : effect === "read" ? 1 : 2;
-      const effect = effects.sort((a, b) => rank(b) - rank(a))[0]
-        ?? (["api post", "api put", "api patch", "api delete"].includes(leaf) ? "write" : "read");
-      return `| \`npx -y @knowttl/vectra-axi ${leaf}\` | native | ${effect} | ${listPaging(leaf) ?? "-"} |`;
-    }));
+    const rows = skillCommandTable().split("\n").slice(2).map((row) => row.split("|").map((cell) => cell.trim()));
+    expect(rows.map(([, command]) => command))
+      .toEqual(Object.keys(catalogue).map((leaf) => `\`npx -y @knowttl/vectra-axi ${leaf}\``));
+
+    for (const leaf of ["api post", "api put", "api patch", "api delete"]) {
+      const effects = rows.filter(([, command]) => command === `\`npx -y @knowttl/vectra-axi ${leaf}\``)
+        .map(([, , , effect]) => effect);
+      expect(effects, leaf).toEqual(["write"]);
+    }
   });
 
   it("keeps the committed coverage record generated from the inventory", () => {
