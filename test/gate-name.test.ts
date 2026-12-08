@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 
 const repoRoot = resolve(import.meta.dirname, "..");
 const gateName = /(?<![.\w/-])no-mistakes(?![\w-])/i;
+const markdownName = /\.(md|markdown|mdown|mkd|mkdn|mdwn)$/i;
+const changelogName = /^CHANGELOG\.(md|markdown|mdown|mkd|mkdn|mdwn)$/i;
 const rootFiles = ["AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "README.md"];
 
 const markdownUnder = (root: string, directory: string): string[] =>
@@ -13,7 +15,7 @@ const markdownUnder = (root: string, directory: string): string[] =>
     if (entry.isDirectory()) {
       return path === join(root, "docs", "design") ? [] : markdownUnder(root, path);
     }
-    return /\.(md|markdown)$/i.test(entry.name) && !/^CHANGELOG\.md$/i.test(entry.name) ? [path] : [];
+    return markdownName.test(entry.name) && !changelogName.test(entry.name) ? [path] : [];
   });
 
 const offendersIn = (root: string): string[] => {
