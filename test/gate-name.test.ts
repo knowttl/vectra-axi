@@ -13,7 +13,7 @@ const markdownUnder = (root: string, directory: string): string[] =>
     if (entry.isDirectory()) {
       return path === join(root, "docs", "design") ? [] : markdownUnder(root, path);
     }
-    return /\.md$/i.test(entry.name) && !/^CHANGELOG\.md$/i.test(entry.name) ? [path] : [];
+    return /\.(md|markdown)$/i.test(entry.name) && !/^CHANGELOG\.md$/i.test(entry.name) ? [path] : [];
   });
 
 const offendersIn = (root: string): string[] => {
