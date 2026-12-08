@@ -82,5 +82,5 @@ The separately updated guide change log adds detection EDR context in 9.8.
 Individual QUX health checks require the view-health permission; denials must never appear as healthy empty results.
 
 The inventory's `az-tooling` source pins the tooling reference separately from the older design research reference.
-See [CONTRIBUTING.md](../CONTRIBUTING.md) for development requirements and commands and [.no-mistakes.yaml](../.no-mistakes.yaml) for local validation and gate commands.
+See [CONTRIBUTING.md](../CONTRIBUTING.md) for development requirements and the check commands that the maintainer's merge gate runs alongside an independent review.
 The [shared network guard](../test/network-guard.ts) owns automated network denial for Vitest and packaged CLI subprocesses.
