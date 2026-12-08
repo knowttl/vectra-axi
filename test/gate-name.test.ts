@@ -59,6 +59,21 @@ describe("retired gate name", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it("treats every markdown extension alike for changelog exemption and scanning", () => {
+    const line = "The no-mistakes gate runs here.\n";
+    const root = fixture({
+      "docs/CHANGELOG.markdown": line,
+      "docs/changelog.mkd": line,
+      "docs/notes.mkd": line,
+      "docs/notes.mdown": line,
+    });
+    try {
+      expect(offendersIn(root).sort()).toEqual(["docs/notes.mdown:1", "docs/notes.mkd:1"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("check command", () => {
