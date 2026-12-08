@@ -1,8 +1,7 @@
-import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
-import { describe, it } from "node:test";
+import { describe, expect, it } from "vitest";
 
 const repoRoot = resolve(import.meta.dirname, "..");
 const gateName = /(?<![.\w/-])no-mistakes(?![\w-])/i;
@@ -41,20 +40,21 @@ const fixture = (files: Record<string, string>): string => {
 describe("retired gate name", () => {
   it("is absent from instruction files and docs, and its config file is gone", () => {
     const offenders = offendersIn(repoRoot);
-    assert.deepEqual(offenders, [], `retired gate referenced at: ${offenders.join(", ")}`);
+    expect(offenders, `retired gate referenced at: ${offenders.join(", ")}`).toEqual([]);
   });
 
-  it("scans upper-case extensions and changelog-like names but skips changelogs and design notes", () => {
+  it("scans every markdown extension and changelog-like names but skips changelogs and design notes", () => {
     const line = "The no-mistakes gate runs here.\n";
     const root = fixture({
       "docs/Notes.MD": line,
+      "docs/guide.markdown": line,
       "docs/Changelog-notes.md": line,
       "docs/CHANGELOG.md": line,
       "docs/design/history.md": line,
       "docs/dir.name/clean.md": "nothing\n",
     });
     try {
-      assert.deepEqual(offendersIn(root).sort(), ["docs/Changelog-notes.md:1", "docs/Notes.MD:1"]);
+      expect(offendersIn(root).sort()).toEqual(["docs/Changelog-notes.md:1", "docs/Notes.MD:1", "docs/guide.markdown:1"]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -64,8 +64,7 @@ describe("retired gate name", () => {
 describe("check command", () => {
   it("installs dependencies before building in test:selective", () => {
     const manifest = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8")) as { scripts: Record<string, string> };
-    assert.match(
-      manifest.scripts["test:selective"] ?? "",
+    expect(manifest.scripts["test:selective"] ?? "").toMatch(
       /^corepack pnpm install --frozen-lockfile --ignore-scripts --config\.confirm-modules-purge=false && corepack pnpm run build/,
     );
   });
