@@ -29,7 +29,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "node scripts/isolated.ts node node_modules/vitest/vitest.mjs run && node scripts/isolated.ts node --test test/gate-name.node.ts",
-    "test:selective": "corepack pnpm run build && corepack pnpm run lint && corepack pnpm test && corepack pnpm run docs:check",
+    "test:selective": "corepack pnpm install --frozen-lockfile --ignore-scripts --config.confirm-modules-purge=false && corepack pnpm run build && corepack pnpm run lint && corepack pnpm test && corepack pnpm run docs:check",
     "lint": "tsc --noEmit -p tsconfig.json && tsc -p tsconfig.scripts.json",
     "docs:generate": "node scripts/generate-docs.ts",
     "docs:check": "node scripts/generate-docs.ts --check"
