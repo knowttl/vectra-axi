@@ -78,6 +78,27 @@ describe("retired gate name", () => {
   });
 });
 
+describe("retired gate name after a dot and in mkdown", () => {
+  it("flags the config filename in a scanned document", () => {
+    const root = fixture({ "docs/setup.md": "Edit the .no-mistakes.yaml file.\n" });
+    try {
+      expect(offendersIn(root)).toEqual(["docs/setup.md:1"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("scans mkdown and skips its changelog", () => {
+    const line = "The no-mistakes gate runs here.\n";
+    const root = fixture({ "docs/notes.mkdown": line, "docs/CHANGELOG.mkdown": line });
+    try {
+      expect(offendersIn(root)).toEqual(["docs/notes.mkdown:1"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("check command", () => {
   it("installs dependencies before building in test:selective", () => {
     const manifest = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8")) as { scripts: Record<string, string> };
