@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.17](https://github.com/knowttl/vectra-axi/compare/v0.1.16...v0.1.17) (2026-12-09)
+
+
+### Bug Fixes
+
+* retired-gate guard flags dotted name and scans mkdown ([#122](https://github.com/knowttl/vectra-axi/issues/122)) ([eb89bcc](https://github.com/knowttl/vectra-axi/commit/eb89bcc8b4cc18062d2b66faabd685fbb3b510da))
+
 ## [0.1.16](https://github.com/knowttl/vectra-axi/compare/v0.1.15...v0.1.16) (2026-12-01)
 
 
