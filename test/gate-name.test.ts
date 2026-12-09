@@ -4,9 +4,9 @@ import { dirname, join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const repoRoot = resolve(import.meta.dirname, "..");
-const gateName = /(?<![.\w/-])no-mistakes(?![\w-])/i;
-const markdownName = /\.(md|markdown|mdown|mkd|mkdn|mdwn)$/i;
-const changelogName = /^CHANGELOG\.(md|markdown|mdown|mkd|mkdn|mdwn)$/i;
+const gateName = /(?<![\w/-])no-mistakes(?![\w-])/i;
+const markdownName = /\.(md|markdown|mdown|mkdown|mkd|mkdn|mdwn)$/i;
+const changelogName = /^CHANGELOG\.(md|markdown|mdown|mkdown|mkd|mkdn|mdwn)$/i;
 const rootFiles = ["AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "README.md"];
 
 const markdownUnder = (root: string, directory: string): string[] =>
