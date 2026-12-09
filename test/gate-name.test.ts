@@ -4,9 +4,9 @@ import { dirname, join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const repoRoot = resolve(import.meta.dirname, "..");
-const gateName = /(?<![.\w/-])no-mistakes(?![\w-])/i;
-const markdownName = /\.(md|markdown|mdown|mkd|mkdn|mdwn)$/i;
-const changelogName = /^CHANGELOG\.(md|markdown|mdown|mkd|mkdn|mdwn)$/i;
+const gateName = /(?<![\w/-])no-mistakes(?![\w-])/i;
+const markdownName = /\.(md|markdown|mdown|mkdown|mkd|mkdn|mdwn)$/i;
+const changelogName = /^CHANGELOG\.(md|markdown|mdown|mkdown|mkd|mkdn|mdwn)$/i;
 const rootFiles = ["AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "README.md"];
 
 const markdownUnder = (root: string, directory: string): string[] =>
@@ -72,6 +72,27 @@ describe("retired gate name", () => {
     });
     try {
       expect(offendersIn(root).sort()).toEqual(["docs/notes.mdown:1", "docs/notes.mkd:1"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("retired gate name after a dot and in mkdown", () => {
+  it("flags the config filename in a scanned document", () => {
+    const root = fixture({ "docs/setup.md": "Edit the .no-mistakes.yaml file.\n" });
+    try {
+      expect(offendersIn(root)).toEqual(["docs/setup.md:1"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("scans mkdown and skips its changelog", () => {
+    const line = "The no-mistakes gate runs here.\n";
+    const root = fixture({ "docs/notes.mkdown": line, "docs/CHANGELOG.mkdown": line });
+    try {
+      expect(offendersIn(root)).toEqual(["docs/notes.mkdown:1"]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
