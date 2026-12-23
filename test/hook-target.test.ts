@@ -115,3 +115,20 @@ it.each(["missing", "existing", "invalid", "read-only", "symlinked"])("leaves a 
     if (kind === "read-only") chmodSync(config, 0o644);
   }
 });
+
+it("still installs the other agents when one settings file is invalid", async () => {
+  const home = mkdtempSync(join(scratch, "invalid-claude-"));
+  vi.stubEnv("HOME", home);
+  vi.stubEnv("USERPROFILE", home);
+  vi.stubEnv("XDG_CONFIG_HOME", join(home, ".config"));
+  vi.spyOn(process, "argv", "get").mockReturnValue([process.execPath, resolve("/opt/vectra/bin/vectra-axi.js")]);
+  const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+  mkdirSync(join(home, ".claude"));
+  writeFileSync(join(home, ".claude/settings.json"), "{broken");
+  await main(["setup", "hooks"]);
+  expect(stdout).toHaveBeenCalledWith(expect.stringContaining("HOOK_INSTALL_FAILED"));
+  expect(readFileSync(join(home, ".claude/settings.json"), "utf8")).toBe("{broken");
+  expect(readFileSync(join(home, ".codex/hooks.json"), "utf8")).toContain("vectra-axi-hook");
+  expect(existsSync(join(home, ".config/opencode/plugins/axi-vectra-axi-hook.js"))).toBe(true);
+  process.exitCode = undefined;
+});

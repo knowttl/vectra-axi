@@ -671,7 +671,7 @@ export async function main(argv = process.argv.slice(2), transport: RawTransport
       execPath: stableHookTarget(hookPath),
       binaryNames: ["vectra-axi-hook"],
       distEntrypoints: ["bin/vectra-axi-hook.js"],
-    });
+    }, undefined, true);
     if (failures.length > 0) {
       throw new AxiError("Failed to install vectra-axi agent hooks", "HOOK_INSTALL_FAILED", failures);
     }
