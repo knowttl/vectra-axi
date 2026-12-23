@@ -77,7 +77,7 @@ Codex 0.124.0 and later run hooks by default, so only someone who turned hooks o
 | `threat-feed`, `match` | Threat feeds, rulesets and device assignments | Read / gated write | [Writes](docs/writes.md#feeds-match-and-triage-rules) |
 | `setting`, `notification`, `proxy` | Monitoring, export, event delivery and attribution settings | Read / gated write | [Writes](docs/writes.md) |
 | `audit`, `health`, `lockdown` | Audit, health and lockdown status | Read | [Commands](docs/commands.md) |
-| `api` | Allowlisted raw reads and direct API writes | Read / raw write | [Raw API writes](docs/writes.md#raw-api-writes) |
+| `api` | Raw reads and direct API writes to any path under the version root | Read / raw write | [Raw API writes](docs/writes.md#raw-api-writes) |
 
 Deployment support is operation-specific; see the generated [command reference](docs/commands.md) and [coverage record](docs/coverage.md).
 Run `vectra-axi --help` or `vectra-axi <command> --help` for flags and examples.

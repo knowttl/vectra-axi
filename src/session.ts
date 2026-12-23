@@ -9,7 +9,7 @@ import type { CapabilityOperation } from "./inventory/schema.js";
 import { oauthCredentials, tokenRoute, type OAuthCredential, type TokenTransport } from "./oauth.js";
 import type { LoadedConfig, SelectedProfile } from "./profiles.js";
 import type { SecretRedactor } from "./redact.js";
-import { redactExportSettings } from "./redact.js";
+import { redactCredentialFields, redactExportSettings } from "./redact.js";
 import { consumeMutationAuthorization } from "./writes.js";
 
 // Single HTTP seam for the session. Tests inject a fake; production uses nodeTransport.
@@ -56,6 +56,8 @@ export type Session = {
   request(operation: string, options?: SessionRequestOptions): Promise<SessionResponse>;
   diagnosticsForError(error: unknown): Record<string, unknown>;
   resolveContinuation(operation: string, next: string, options?: Pick<SessionRequestOptions, "pathParams">): string;
+  requestPath(url: string, signal?: AbortSignal): Promise<SessionResponse>;
+  redactText(text: string): string;
 };
 
 const MAX_REDIRECTS = 3;
@@ -108,7 +110,7 @@ function ensureActive(signal: AbortSignal | undefined): void {
   }
 }
 
-function versionPrefix(profile: SelectedProfile): string {
+function versionPrefix(profile: Pick<SelectedProfile, "apiVersion">): string {
   return `/api/v${profile.apiVersion}/`;
 }
 
@@ -223,6 +225,90 @@ function assertDestination(profile: SelectedProfile, record: CapabilityOperation
   }
   for (const [key, value] of url.searchParams) {
     if (key === "fields" || key === "exclude_fields") fieldSelection(record, value, `query ${key}`);
+  }
+}
+
+function pathRefused(): never {
+  throw new AxiError("Refusing an API path with empty, dot, encoded, semicolon or control segments", "DESTINATION_DENIED", [
+    "Pass the path once-encoded without //, . or .. segments, semicolons, encoded slashes or control characters; no credential was sent",
+  ]);
+}
+
+// The one canonical form of a raw path. Every refusal, operation lookup and
+// redaction check compares this form, and the request keeps the caller's
+// spelling. A path that has no single canonical form is refused.
+export function canonicalApiPath(pathname: string): string {
+  if (!pathname.startsWith("/") || /[\x00-\x1f\x7f\\]/.test(pathname)) pathRefused();
+  const segments = pathname.split("/").slice(1);
+  if (segments.length > 1 && segments.at(-1) === "") segments.pop();
+  return `/${segments.map((segment) => canonicalSegment(segment)).join("/")}`;
+}
+
+function canonicalSegment(segment: string): string {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(segment);
+  } catch {
+    pathRefused();
+  }
+  if (!decoded || decoded === "." || decoded === ".." || /[/\\;\x00-\x1f\x7f]|%[0-9a-f]{2}/i.test(decoded)) pathRefused();
+  return decoded.toLowerCase();
+}
+
+// A redirect target is checked as written, before URL resolution can fold
+// dot segments or empty segments into another route.
+export function assertRawLocation(location: string): void {
+  let rest = location.replace(/^[a-z][a-z0-9+.-]*:/i, "");
+  if (rest.startsWith("//")) rest = rest.replace(/^\/\/[^/?#]*/, "");
+  rest = rest.split(/[?#]/, 1)[0]!;
+  if (/[\x00-\x1f\x7f\\]/.test(rest)) pathRefused();
+  const segments = rest.split("/");
+  if (rest.startsWith("/")) segments.shift();
+  if (segments.length > 1 && segments.at(-1) === "") segments.pop();
+  if (rest !== "") for (const segment of segments) canonicalSegment(segment);
+}
+
+const versionRoot = (route: string): string => route.replace(/^\/api\/v[^/]+(?=\/|$)/, "");
+
+const SENSITIVE_ROUTES = [...new Set(inventory.operations
+  .filter((operation) => operation.disposition === "blocked" || operation.effect === "auth-exchange")
+  .map((operation) => versionRoot(canonicalApiPath(operation.path))))];
+const HARMLESS_ROUTES = inventory.operations
+  .filter((operation) => operation.disposition !== "blocked" && operation.effect !== "auth-exchange")
+  .map((operation) => versionRoot(canonicalApiPath(operation.path.replace(/\{[^}]+\}/g, "x"))));
+const EXPORT_SETTINGS_ROUTES = ["/settings/syslog_config", "/settings/kafka_config"];
+
+const atOrBelow = (route: string, root: string): boolean => route === root || route.startsWith(`${root}/`);
+
+// Refused on every deployment, with everything below a route that has no
+// harmless route under it.
+export function sensitiveRoute(pathname: string): boolean {
+  const route = versionRoot(canonicalApiPath(pathname));
+  return SENSITIVE_ROUTES.some((root) => route === root
+    || route.startsWith(`${root}/`) && !HARMLESS_ROUTES.some((harmless) => harmless.startsWith(`${root}/`)));
+}
+
+export function exportSettingsRoute(pathname: string): boolean {
+  const route = versionRoot(canonicalApiPath(pathname));
+  return EXPORT_SETTINGS_ROUTES.some((root) => atOrBelow(route, root));
+}
+
+// Raw path requests stay on the profile's HTTPS origin and version root, and
+// never reach the credential-export or token-exchange routes, on the first
+// hop and on every redirect.
+export function assertRawDestination(
+  profile: Pick<SelectedProfile, "kind" | "origin" | "apiVersion">, url: URL, surface: string,
+): void {
+  if (url.protocol !== "https:" || url.origin !== profile.origin || url.username || url.password
+    || !canonicalApiPath(url.pathname).startsWith(versionPrefix(profile).toLowerCase())) {
+    throw new AxiError(`Refusing API path outside ${versionPrefix(profile)}`, "DESTINATION_DENIED", [
+      `${surface} stay under ${profile.origin}${versionPrefix(profile)}; no credential was sent`,
+    ]);
+  }
+  if (sensitiveRoute(url.pathname)) {
+    throw new AxiError("Refusing sensitive Vectra route", "OPERATION_BLOCKED", [
+      `Credential, token and secret routes stay blocked on every surface, including ${surface.toLowerCase()}`,
+    ]);
   }
 }
 
@@ -438,7 +524,54 @@ export function createSession(args: {
     return url.href;
   }
 
-  return { profile: snapshot, request, resolveContinuation,
+  // Raw path read: any GET under the version root that the credential's role
+  // permits. The vendor's answer is passed on, credential-named fields stay
+  // redacted and export settings keep their stricter redaction.
+  async function requestPath(url: string, signal?: AbortSignal): Promise<SessionResponse> {
+    let current = url;
+    assertRawDestination(profile, new URL(current), "Raw API reads");
+    ensureActive(signal);
+    let authorization: string;
+    try {
+      authorization = (await credentials(signal)).header;
+    } catch (error) {
+      ensureActive(signal);
+      throw error;
+    }
+    for (let hops = 0; ; hops++) {
+      ensureActive(signal);
+      const target = new URL(current);
+      assertRawDestination(profile, target, "Raw API reads");
+      const response = await sendRaw(profile, configPath, redactor, transport,
+        { method: "GET", url: current, headers: { Authorization: authorization, Accept: "application/json" },
+          ...(signal ? { signal } : {}) });
+      if (response.status < 300 || response.status > 399) {
+        const body = decodeResourceBody(profile, response, redactor);
+        return { status: 200, body: exportSettingsRoute(target.pathname)
+          ? redactExportSettings(body, redactor) : redactCredentialFields(redactor.payload(body)) };
+      }
+      if (!response.location) {
+        throw new AxiError("Vectra redirect has no destination", "REQUEST_FAILED", [
+          "The redirect response carried no Location header; no credential was forwarded",
+        ]);
+      }
+      if (hops >= MAX_REDIRECTS) {
+        throw new AxiError("Too many redirects for the raw API read", "DESTINATION_DENIED", [
+          "The session follows at most 3 same-origin redirects; no credential was forwarded further",
+        ]);
+      }
+      assertRawLocation(response.location);
+      try {
+        current = new URL(response.location, current).href;
+      } catch {
+        throw new AxiError("Invalid redirect destination for the raw API read", "DESTINATION_DENIED", [
+          "The server returned a destination that cannot be parsed as a URL; no credential was sent",
+        ]);
+      }
+    }
+  }
+
+  return { profile: snapshot, request, resolveContinuation, requestPath, redactText: (text) => redactor.text(text),
     diagnosticsForError: (error) => redactor.responseDiagnostics.forError(error) };
 }
 

@@ -3977,35 +3977,38 @@ QUX: checkpoint batch; --cursor/--from continuation, no --all; RUX: checkpoint b
 
 ## api get
 
-Read one allowlisted GET operation by inventory ID with its recorded query and field policy
+Read any API path under the profile's version root, or one catalogued GET operation by inventory ID
 
-Network command; reads one allowlisted QUX or RUX GET operation through the configured profile.
+Network command. Reads one QUX or RUX API path, or one catalogued GET operation, through the configured profile. The credential's role decides the answer.
 
 ```json
 {
   "command": "vectra-axi api get",
-  "description": "Read one allowlisted GET operation by inventory ID with its recorded query and field policy",
+  "description": "Read any API path under the profile's version root, or one catalogued GET operation by inventory ID",
   "completeness": "complete is true only when the matching result is exhausted without error and no cursor remains; for checkpoint feeds it covers the current batch, not future events. Bounded windows with a cursor set complete: false and exit 0; failed reads exit 1.",
   "flags": {
     "--help": "Show concise help; default false",
     "--profile <name>": "Select a profile by name; default environment, config default, then sole profile",
     "--config <path>": "Read an explicit config; default VECTRA_AXI_CONFIG or the platform config directory",
-    "--operation <id>": "Reviewed operation ID to read, for example qux.detection.list (required)",
-    "--path <pairs>": "Route template bindings as name=value pairs joined with &",
-    "--query <pairs>": "Server-side filters as name=value pairs joined with &",
-    "--fields <list>": "Comma-separated projection over the operation's recorded fields",
-    "--limit <rows>": "Row window for collection reads; default 100",
-    "--cursor <cursor>": "Resume a capped collection read with its original operation and filters",
+    "--operation <id>": "Catalogued operation ID to read instead of a <route>, for example qux.detection.list",
+    "--path <pairs>": "With --operation: route template bindings as name=value pairs joined with &",
+    "--query <pairs>": "Query parameters as name=value pairs joined with &. With --operation, only its recorded keys",
+    "--fields <list>": "With --operation: comma-separated projection over its recorded fields",
+    "--limit <rows>": "With --operation: row window for collection reads, default 100",
+    "--cursor <cursor>": "With --operation: resume a capped collection read with its original operation and filters",
     "--full": "Show complete long text; default previews truncated values"
+  },
+  "arguments": {
+    "<route>": "API path under /api/v<version>/, absolute or relative to it, without a query string"
   },
   "combinations": [
     "--help cannot be combined with --profile",
     "--all cannot be combined with --limit"
   ],
   "examples": [
-    "vectra-axi api get --profile <name> --operation qux.detection.list --query state=active --limit 20",
-    "vectra-axi api get --profile <name> --operation qux.detection.show --path id=42",
-    "vectra-axi api get --profile <name> --operation rux.detection.list --fields id,state"
+    "vectra-axi api get /api/v2.5/detections --profile <name> --query state=active&page_size=20",
+    "vectra-axi api get detections/42 --profile <name>",
+    "vectra-axi api get --profile <name> --operation qux.detection.list --query state=active --limit 20"
   ]
 }
 ```

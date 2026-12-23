@@ -1,0 +1,471 @@
+{
+  "generatedBy": "scripts/generate-docs.ts",
+  "tool": "vectra-axi",
+  "effects": {
+    "read": "Reads Vectra data only",
+    "write": "Can change Vectra state",
+    "local": "Makes no Vectra request"
+  },
+  "commands": [
+    {
+      "command": "home",
+      "effect": "read"
+    },
+    {
+      "command": "setup",
+      "effect": "local"
+    },
+    {
+      "command": "setup hooks",
+      "effect": "local"
+    },
+    {
+      "command": "doctor",
+      "effect": "read"
+    },
+    {
+      "command": "auth status",
+      "effect": "local"
+    },
+    {
+      "command": "profile list",
+      "effect": "local"
+    },
+    {
+      "command": "config path",
+      "effect": "local"
+    },
+    {
+      "command": "detection list",
+      "effect": "read"
+    },
+    {
+      "command": "detection show",
+      "effect": "read"
+    },
+    {
+      "command": "detection event list",
+      "effect": "read"
+    },
+    {
+      "command": "host list",
+      "effect": "read"
+    },
+    {
+      "command": "host show",
+      "effect": "read"
+    },
+    {
+      "command": "account list",
+      "effect": "read"
+    },
+    {
+      "command": "account show",
+      "effect": "read"
+    },
+    {
+      "command": "entity list",
+      "effect": "read"
+    },
+    {
+      "command": "entity show",
+      "effect": "read"
+    },
+    {
+      "command": "entity scoring list",
+      "effect": "read"
+    },
+    {
+      "command": "detection triage set",
+      "effect": "write"
+    },
+    {
+      "command": "detection triage clear",
+      "effect": "write"
+    },
+    {
+      "command": "detection fixed set",
+      "effect": "write"
+    },
+    {
+      "command": "detection close",
+      "effect": "write"
+    },
+    {
+      "command": "detection open",
+      "effect": "write"
+    },
+    {
+      "command": "host key-asset set",
+      "effect": "write"
+    },
+    {
+      "command": "detection note list",
+      "effect": "read"
+    },
+    {
+      "command": "detection tag list",
+      "effect": "read"
+    },
+    {
+      "command": "detection tag set",
+      "effect": "write"
+    },
+    {
+      "command": "detection tag bulk-set",
+      "effect": "write"
+    },
+    {
+      "command": "detection tag bulk-delete",
+      "effect": "write"
+    },
+    {
+      "command": "detection note bulk-add",
+      "effect": "write"
+    },
+    {
+      "command": "detection note add",
+      "effect": "write"
+    },
+    {
+      "command": "detection note edit",
+      "effect": "write"
+    },
+    {
+      "command": "detection note delete",
+      "effect": "write"
+    },
+    {
+      "command": "host close",
+      "effect": "write"
+    },
+    {
+      "command": "account close",
+      "effect": "write"
+    },
+    {
+      "command": "host note list",
+      "effect": "read"
+    },
+    {
+      "command": "host tag list",
+      "effect": "read"
+    },
+    {
+      "command": "host tag set",
+      "effect": "write"
+    },
+    {
+      "command": "host tag bulk-set",
+      "effect": "write"
+    },
+    {
+      "command": "host tag bulk-delete",
+      "effect": "write"
+    },
+    {
+      "command": "host note bulk-add",
+      "effect": "write"
+    },
+    {
+      "command": "host note add",
+      "effect": "write"
+    },
+    {
+      "command": "host note edit",
+      "effect": "write"
+    },
+    {
+      "command": "host note delete",
+      "effect": "write"
+    },
+    {
+      "command": "account note list",
+      "effect": "read"
+    },
+    {
+      "command": "account tag list",
+      "effect": "read"
+    },
+    {
+      "command": "account tag set",
+      "effect": "write"
+    },
+    {
+      "command": "account tag bulk-set",
+      "effect": "write"
+    },
+    {
+      "command": "account tag bulk-delete",
+      "effect": "write"
+    },
+    {
+      "command": "account note bulk-add",
+      "effect": "write"
+    },
+    {
+      "command": "account note add",
+      "effect": "write"
+    },
+    {
+      "command": "account note edit",
+      "effect": "write"
+    },
+    {
+      "command": "account note delete",
+      "effect": "write"
+    },
+    {
+      "command": "assignment list",
+      "effect": "read"
+    },
+    {
+      "command": "assignment set",
+      "effect": "write"
+    },
+    {
+      "command": "assignment resolve",
+      "effect": "write"
+    },
+    {
+      "command": "threat-feed list",
+      "effect": "read"
+    },
+    {
+      "command": "threat-feed show",
+      "effect": "read"
+    },
+    {
+      "command": "threat-feed create",
+      "effect": "write"
+    },
+    {
+      "command": "threat-feed edit",
+      "effect": "write"
+    },
+    {
+      "command": "threat-feed delete",
+      "effect": "write"
+    },
+    {
+      "command": "threat-feed file set",
+      "effect": "write"
+    },
+    {
+      "command": "threat-feed file delete",
+      "effect": "write"
+    },
+    {
+      "command": "match enablement show",
+      "effect": "read"
+    },
+    {
+      "command": "match ruleset show",
+      "effect": "read"
+    },
+    {
+      "command": "match assignment list",
+      "effect": "read"
+    },
+    {
+      "command": "match enablement set",
+      "effect": "write"
+    },
+    {
+      "command": "match ruleset upload",
+      "effect": "write"
+    },
+    {
+      "command": "match ruleset delete",
+      "effect": "write"
+    },
+    {
+      "command": "match assignment set",
+      "effect": "write"
+    },
+    {
+      "command": "match assignment delete",
+      "effect": "write"
+    },
+    {
+      "command": "setting internal-network show",
+      "effect": "read"
+    },
+    {
+      "command": "setting internal-network set",
+      "effect": "write"
+    },
+    {
+      "command": "setting syslog set",
+      "effect": "write"
+    },
+    {
+      "command": "setting kafka set",
+      "effect": "write"
+    },
+    {
+      "command": "notification destination list",
+      "effect": "read"
+    },
+    {
+      "command": "notification destination show",
+      "effect": "read"
+    },
+    {
+      "command": "notification destination create",
+      "effect": "write"
+    },
+    {
+      "command": "notification destination edit",
+      "effect": "write"
+    },
+    {
+      "command": "notification destination delete",
+      "effect": "write"
+    },
+    {
+      "command": "proxy list",
+      "effect": "read"
+    },
+    {
+      "command": "proxy show",
+      "effect": "read"
+    },
+    {
+      "command": "proxy create",
+      "effect": "write"
+    },
+    {
+      "command": "proxy edit",
+      "effect": "write"
+    },
+    {
+      "command": "proxy delete",
+      "effect": "write"
+    },
+    {
+      "command": "assignment outcome list",
+      "effect": "read"
+    },
+    {
+      "command": "assignment outcome create",
+      "effect": "write"
+    },
+    {
+      "command": "assignment outcome edit",
+      "effect": "write"
+    },
+    {
+      "command": "assignment outcome delete",
+      "effect": "write"
+    },
+    {
+      "command": "assignment outcome show",
+      "effect": "read"
+    },
+    {
+      "command": "user list",
+      "effect": "read"
+    },
+    {
+      "command": "user show",
+      "effect": "read"
+    },
+    {
+      "command": "audit list",
+      "effect": "read"
+    },
+    {
+      "command": "group list",
+      "effect": "read"
+    },
+    {
+      "command": "group show",
+      "effect": "read"
+    },
+    {
+      "command": "group create",
+      "effect": "write"
+    },
+    {
+      "command": "group edit",
+      "effect": "write"
+    },
+    {
+      "command": "group delete",
+      "effect": "write"
+    },
+    {
+      "command": "group member add",
+      "effect": "write"
+    },
+    {
+      "command": "group member remove",
+      "effect": "write"
+    },
+    {
+      "command": "group member set",
+      "effect": "write"
+    },
+    {
+      "command": "group member list",
+      "effect": "read"
+    },
+    {
+      "command": "triage rule list",
+      "effect": "read"
+    },
+    {
+      "command": "triage rule create",
+      "effect": "write"
+    },
+    {
+      "command": "triage rule edit",
+      "effect": "write"
+    },
+    {
+      "command": "triage rule delete",
+      "effect": "write"
+    },
+    {
+      "command": "triage rule show",
+      "effect": "read"
+    },
+    {
+      "command": "health list",
+      "effect": "read"
+    },
+    {
+      "command": "health show",
+      "effect": "read"
+    },
+    {
+      "command": "health event list",
+      "effect": "read"
+    },
+    {
+      "command": "api get",
+      "effect": "read"
+    },
+    {
+      "command": "api post",
+      "effect": "write"
+    },
+    {
+      "command": "api put",
+      "effect": "write"
+    },
+    {
+      "command": "api patch",
+      "effect": "write"
+    },
+    {
+      "command": "api delete",
+      "effect": "write"
+    },
+    {
+      "command": "lockdown list",
+      "effect": "read"
+    }
+  ]
+}

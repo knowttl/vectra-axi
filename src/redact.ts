@@ -15,10 +15,34 @@ export function containsRedactedPlaceholder(value: unknown): boolean {
 export function redactExportSettings(value: unknown, redactor = new SecretRedactor()): unknown {
   if (Array.isArray(value)) return value.map((child) => redactExportSettings(child, redactor));
   if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, child]) => [redactor.text(key),
-    /password|passwd|pass.?phrase|secret|token|credential|key|cert|auth|url|jaas|connection.?string/i.test(key)
+    /password|passwd|pass.?phrase|secret|token|credential|key|cert|auth|url|jaas|connection.?string|cookie|bearer|jwt|sasl/i.test(key)
       ? REDACTED : redactExportSettings(child, redactor)]));
   return redactor.payload(value);
 }
+
+// Raw reads show every field the vendor returns except values whose field
+// name marks them as a credential.
+const CREDENTIAL_FIELD = /password|passwd|pass.?phrase|secret|token|api.?key|access.?key|private.?key|credential|authorization|connection.?string|accountkey|sas.?token|cookie|webhook.?url|jaas|hmac.?key|signing.?key|bearer|jwt|(?:^|[_-])(?:cert|certificate|pem)$/i;
+const CLIENT_ID_FIELD = /^client.?id$/i;
+const KEY_MATERIAL = /-----BEGIN [A-Z0-9 ]+-----/;
+
+export function redactCredentialFields(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(redactCredentialFields);
+  if (typeof value === "string") return KEY_MATERIAL.test(value) ? REDACTED : value;
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value);
+    const holdsValue = (child: unknown): boolean => child !== null && typeof child !== "boolean" && typeof child !== "number";
+    const paired = entries.some(([key, child]) => CREDENTIAL_FIELD.test(key) && holdsValue(child));
+    return Object.fromEntries(entries.map(([key, child]) =>
+      [key, (CREDENTIAL_FIELD.test(key) || paired && CLIENT_ID_FIELD.test(key))
+        && holdsValue(child) ? REDACTED : redactCredentialFields(child)]));
+  }
+  return value;
+}
+
+// Only values long enough to be unambiguous are registered for text
+// replacement. Shorter ones are redacted by field name alone.
+const MIN_REGISTERED_SECRET = 8;
 
 // One invocation owns this registry, including secrets from every configured profile.
 export class SecretRedactor {
@@ -32,7 +56,7 @@ export class SecretRedactor {
     return this.notificationStates.get(id);
   }
 
-  notificationSecrets(value: unknown): void {
+  notificationSecrets(value: unknown, inParams = false): void {
     if (!value || typeof value !== "object") return;
     const record = value as Record<string, unknown>;
     if (record.config && typeof record.config === "object" && "destination_params" in record.config
@@ -43,18 +67,22 @@ export class SecretRedactor {
       if (key === "destination_params" && child && typeof child === "object") {
         const params = child as Record<string, unknown>;
         if (typeof params.url === "string") {
-          this.add(params.url);
+          this.addResponseValue(params.url);
           try {
             const url = new URL(params.url);
-            this.add(url.username);
-            this.add(url.password);
-            for (const token of url.searchParams.values()) this.add(token);
+            this.addResponseValue(url.username);
+            this.addResponseValue(url.password);
+            for (const token of url.searchParams.values()) this.addResponseValue(token);
           } catch { /* Malformed webhook URLs are still registered in full. */ }
         }
       }
-      if (/token|secret|password|authorization/i.test(key) && typeof child === "string") this.add(child);
-      this.notificationSecrets(child);
+      if (inParams && /token|secret|password|authorization/i.test(key) && typeof child === "string") this.addResponseValue(child);
+      this.notificationSecrets(child, inParams || key === "destination_params");
     }
+  }
+
+  private addResponseValue(secret: string): void {
+    if (secret.length >= MIN_REGISTERED_SECRET) this.add(secret);
   }
 
   add(secret: string | undefined): void {

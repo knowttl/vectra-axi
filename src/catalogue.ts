@@ -1590,28 +1590,27 @@ export const catalogue: Readonly<Record<string, {
   },
 
   "api get": {
-    // API-01: reviewed raw read over the operation catalogue. --operation
-    // names an allowlisted GET read by inventory ID; --path binds its route
-    // template variables and --query passes only its recorded server-side
-    // keys. The destination stays the configured profile's instance: there
-    // is no URL argument, no custom header and no other method. Checkpoint
-    // and date-window feeds, writes and sensitive routes are refused with
-    // guidance to their named leaves or the block reason.
-    description: "Read one allowlisted GET operation by inventory ID with its recorded query and field policy",
+    // API-01: raw read. <route> sends one GET to any path under the profile's
+    // version root and the credential's role decides the answer. --operation
+    // keeps the reviewed shortcut over catalogued GET reads with their
+    // recorded query keys, field policy and paging. Credential-export and
+    // token routes are refused on both forms.
+    description: "Read any API path under the profile's version root, or one catalogued GET operation by inventory ID",
+    argument: { name: "route", description: "API path under /api/v<version>/, absolute or relative to it, without a query string" },
     flags: {
       ...globals,
-      operation: { kind: "value", valueName: "id", description: "Reviewed operation ID to read, for example qux.detection.list (required)" },
-      path: { kind: "value", valueName: "pairs", description: "Route template bindings as name=value pairs joined with &" },
-      query: { kind: "value", valueName: "pairs", description: "Server-side filters as name=value pairs joined with &" },
-      fields: { kind: "value", valueName: "list", description: "Comma-separated projection over the operation's recorded fields" },
-      limit: { kind: "value", valueName: "rows", description: "Row window for collection reads; default 100" },
-      cursor: { kind: "value", valueName: "cursor", description: "Resume a capped collection read with its original operation and filters" },
+      operation: { kind: "value", valueName: "id", description: "Catalogued operation ID to read instead of a <route>, for example qux.detection.list" },
+      path: { kind: "value", valueName: "pairs", description: "With --operation: route template bindings as name=value pairs joined with &" },
+      query: { kind: "value", valueName: "pairs", description: "Query parameters as name=value pairs joined with &. With --operation, only its recorded keys" },
+      fields: { kind: "value", valueName: "list", description: "With --operation: comma-separated projection over its recorded fields" },
+      limit: { kind: "value", valueName: "rows", description: "With --operation: row window for collection reads, default 100" },
+      cursor: { kind: "value", valueName: "cursor", description: "With --operation: resume a capped collection read with its original operation and filters" },
       full: { kind: "boolean", description: "Show complete long text; default previews truncated values" },
     },
     examples: [
+      "vectra-axi api get /api/v2.5/detections --profile <name> --query state=active&page_size=20",
+      "vectra-axi api get detections/42 --profile <name>",
       "vectra-axi api get --profile <name> --operation qux.detection.list --query state=active --limit 20",
-      "vectra-axi api get --profile <name> --operation qux.detection.show --path id=42",
-      "vectra-axi api get --profile <name> --operation rux.detection.list --fields id,state",
     ],
   },
   "api post": apiWriteEntry("POST", [

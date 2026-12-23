@@ -1,6 +1,6 @@
 ---
 name: vectra-axi
-description: "Inspect Vectra QUX and RUX detections, hosts, accounts, notes, tags, assignments, groups, health and lockdown, plus reviewed raw reads, gated named writes and a raw API write passthrough, through token-efficient TOON output."
+description: "Inspect Vectra QUX and RUX detections, hosts, accounts, notes, tags, assignments, groups, health and lockdown, plus raw reads of any API path, gated named writes and a raw API write passthrough, through token-efficient TOON output."
 user-invocable: false
 ---
 
@@ -9,7 +9,8 @@ user-invocable: false
 Start investigations with the [compact agent guide](https://github.com/knowttl/vectra-axi/blob/main/docs/agent-guide.md), including `detection list --host-name <text>` for an unambiguous bounded host lookup, host-scoped detail reads, output bounds, safe commands and failure recovery.
 
 Agent-ergonomic CLI for Vectra AI with token-efficient TOON output; named write commands stay disabled until a profile enables them.
-Covers QUX (on-prem v2.5) and RUX (cloud v3.4) detection, host, account, type-qualified entity, note, tag, assignment, outcome, user, group, member, triage-rule, audit, health, lockdown, detection-event and entity-scoring reads, plus the reviewed `api get` raw-read leaf over allowlisted GET operations.
+Covers QUX (on-prem v2.5) and RUX (cloud v3.4) detection, host, account, type-qualified entity, note, tag, assignment, outcome, user, group, member, triage-rule, audit, health, lockdown, detection-event and entity-scoring reads, plus the `api get` raw-read leaf over any path under the version root, where the credential's role decides the answer.
+Each command's read, write or local effect is published in `command-effects.json` in the package.
 `npx -y @knowttl/vectra-axi api post|put|patch|delete <path> [--body <json>] [--query <pairs>]` sends raw writes to the profile's API without a write scope, preview, confirmation or journal; `VECTRA_AXI_READ_ONLY=1` refuses them.
 Named gated writes require hand-enabled profiles; see the [write reference](https://github.com/knowttl/vectra-axi/blob/main/docs/writes.md) for shipped writes by deployment and write restrictions.
 

@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { AxiError, exitCodeForError, runAxiCli } from "axi-sdk-js";
 import { encode } from "@toon-format/toon";
 import { rawFields, rawLimit, rawOperation, rawPathParams, rawQuery,
-  runApiGet, type LeafResult as ApiLeafResult } from "./api-get.js";
+  rawRoute, runApiGet, type LeafResult as ApiLeafResult } from "./api-get.js";
 import { apiWriteRequest, isApiWriteLeaf, runApiWrite, type ApiWriteLeaf } from "./api-write.js";
 import { runAuditEventList, type LeafResult as AuditEventLeafResult } from "./audit-events.js";
 import { auditFlagShapes, runAuditList, type LeafResult as AuditLeafResult } from "./audits.js";
@@ -580,11 +580,13 @@ export async function main(argv = process.argv.slice(2), transport: RawTransport
   // any credential is attached; partial collection reads keep their rows
   // with a nonzero exit status.
   async function runRaw(flags: ReadonlyMap<string, string | boolean>): Promise<Record<string, unknown>> {
-    const record = rawOperation(flags);
-    rawPathParams(record, flags);
-    rawQuery(record, flags);
-    rawFields(record, flags);
-    rawLimit(record, flags);
+    if (!rawRoute(flags)) {
+      const record = rawOperation(flags);
+      rawPathParams(record, flags);
+      rawQuery(record, flags);
+      rawFields(record, flags);
+      rawLimit(record, flags);
+    }
     const loaded = loadConfig(flags.get("config") as string | undefined, redactor);
     const selected = selectProfile(loaded.config, flags.get("profile") as string | undefined);
     const session = createSession({ profile: selected, configPath: loaded.path, redactor, transport });

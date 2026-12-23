@@ -11,6 +11,7 @@
     "bin",
     "dist/src",
     "inventory/capabilities.json",
+    "command-effects.json",
     "axi-credential.schema.json",
     "skills/vectra-axi"
   ],
