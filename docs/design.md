@@ -3,9 +3,8 @@
 [Purpose and scope](#purpose-and-scope) · [Accepted decisions](#accepted-decisions) · [Evidence and API contracts](#evidence-and-api-contracts) · [Capability map](#capability-map) · [Architecture and module depth](#architecture-and-module-depth) · [Profiles and authentication](#profiles-and-authentication) · [CLI and output contract](#cli-and-output-contract) · [Collections, events and bounded reads](#collections-events-and-bounded-reads) · [Later mutation coordinator](#later-mutation-coordinator) · [Change recipe and tests](#change-recipe-and-tests)
 
 Planning baseline prepared on 2026-10-03.
-This document describes intended behavior, not implemented commands.
 TypeScript, a read-only first release, and existing AXI SDK reuse were selected during the design review.
-Implementation requires a separate build instruction.
+See the [command reference](commands.md) for implemented commands.
 
 ## Purpose and scope
 
@@ -254,7 +253,7 @@ For a new endpoint, pin evidence and classify its effect, add its domain declara
 For a new version, diff route/query/field/auth/paging/error contracts, reuse unchanged mappings, add only evidenced differences, and run the same session contracts against every supported version.
 Do not enable a version before its contract tests pass or silently change existing profiles.
 
-Use Vitest conventions consistent with az-axi once the shell is built.
+Use Vitest conventions consistent with az-axi.
 Deny external network in automated tests and use synthetic .invalid origins and credentials.
 Follow the [Test quality rules in CONTRIBUTING.md](../CONTRIBUTING.md#local-validation).
 Reserve packaged CLI E2E tests for critical journeys lower levels miss.
