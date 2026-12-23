@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { stableHookTarget } from "../src/hook-target.js";
@@ -75,10 +75,60 @@ it("installs stable hooks idempotently in the isolated home", async () => {
   const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
   await main(["setup", "hooks"]);
   const paths = [join(home, ".claude/settings.json"), join(home, ".codex/hooks.json"),
-    join(home, ".codex/config.toml"), join(home, ".config/opencode/plugins/axi-vectra-axi-hook.js")];
+    join(home, ".config/opencode/plugins/axi-vectra-axi-hook.js")];
   const before = paths.map((path) => readFileSync(path, "utf8"));
-  expect(before.every((content) => content.includes("vectra-axi-hook") || content.includes("hooks = true"))).toBe(true);
+  expect(before.every((content) => content.includes("vectra-axi-hook"))).toBe(true);
+  expect(existsSync(join(home, ".codex/config.toml"))).toBe(false);
   expect(stdout).toHaveBeenCalledWith(expect.stringContaining("installed"));
   await main(["setup", "hooks"]);
   expect(paths.map((path) => readFileSync(path, "utf8"))).toEqual(before);
+});
+
+it.each(["missing", "existing", "invalid", "read-only", "symlinked"])("leaves a %s Codex config.toml byte for byte unchanged", async (kind) => {
+  const home = mkdtempSync(join(scratch, `codex-config-${kind}-`));
+  vi.stubEnv("HOME", home);
+  vi.stubEnv("USERPROFILE", home);
+  vi.stubEnv("XDG_CONFIG_HOME", join(home, ".config"));
+  vi.spyOn(process, "argv", "get").mockReturnValue([process.execPath, resolve("/opt/vectra/bin/vectra-axi.js")]);
+  const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+  const config = join(home, ".codex/config.toml");
+  const content = kind === "invalid" ? "[features\nhooks = = true\n" : "model = \"example\"\n[features]\nhooks = false\n";
+  mkdirSync(join(home, ".codex"));
+  if (kind === "symlinked") {
+    writeFileSync(join(home, "shared-config.toml"), content);
+    symlinkSync(join(home, "shared-config.toml"), config);
+  } else if (kind !== "missing") writeFileSync(config, content);
+  if (kind === "read-only") chmodSync(config, 0o444);
+  try {
+    const hooks = [join(home, ".claude/settings.json"), join(home, ".codex/hooks.json"), join(home, ".config/opencode/plugins/axi-vectra-axi-hook.js")];
+    await main(["setup", "hooks"]);
+    expect(hooks.every((path) => existsSync(path))).toBe(true);
+    const before = hooks.map((path) => [readFileSync(path, "utf8"), statSync(path).mtimeMs]);
+    await main(["setup", "hooks"]);
+    expect(hooks.map((path) => [readFileSync(path, "utf8"), statSync(path).mtimeMs])).toEqual(before);
+    expect(stdout).not.toHaveBeenCalledWith(expect.stringContaining("HOOK_INSTALL_FAILED"));
+    if (kind === "missing") expect(existsSync(config)).toBe(false);
+    else expect(readFileSync(config).equals(Buffer.from(content))).toBe(true);
+    if (kind === "symlinked") expect(lstatSync(config).isSymbolicLink()).toBe(true);
+    if (kind === "read-only") expect(statSync(config).mode & 0o777).toBe(0o444);
+  } finally {
+    if (kind === "read-only") chmodSync(config, 0o644);
+  }
+});
+
+it("still installs the other agents when one settings file is invalid", async () => {
+  const home = mkdtempSync(join(scratch, "invalid-claude-"));
+  vi.stubEnv("HOME", home);
+  vi.stubEnv("USERPROFILE", home);
+  vi.stubEnv("XDG_CONFIG_HOME", join(home, ".config"));
+  vi.spyOn(process, "argv", "get").mockReturnValue([process.execPath, resolve("/opt/vectra/bin/vectra-axi.js")]);
+  const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+  mkdirSync(join(home, ".claude"));
+  writeFileSync(join(home, ".claude/settings.json"), "{broken");
+  await main(["setup", "hooks"]);
+  expect(stdout).toHaveBeenCalledWith(expect.stringContaining("HOOK_INSTALL_FAILED"));
+  expect(readFileSync(join(home, ".claude/settings.json"), "utf8")).toBe("{broken");
+  expect(readFileSync(join(home, ".codex/hooks.json"), "utf8")).toContain("vectra-axi-hook");
+  expect(existsSync(join(home, ".config/opencode/plugins/axi-vectra-axi-hook.js"))).toBe(true);
+  process.exitCode = undefined;
 });

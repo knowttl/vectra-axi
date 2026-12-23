@@ -60,7 +60,9 @@ Restart the agent session after installation.
 Start investigations with the [compact agent guide](docs/agent-guide.md).
 See [SKILL.md](skills/vectra-axi/SKILL.md) for the full command table and [hook behavior](docs/configuration.md#session-hooks) for details.
 To remove hooks, delete only `vectra-axi-hook` SessionStart entries from `~/.claude/settings.json` and `~/.codex/hooks.json`, and delete `~/.config/opencode/plugins/axi-vectra-axi-hook.js`.
-Keep other integrations and Codex's shared hooks setting intact.
+Keep other integrations intact.
+Setup never reads, creates or changes `~/.codex/config.toml`.
+Codex 0.124.0 and later run hooks by default, so only someone who turned hooks off needs to act: set `hooks = true` under `[features]` in that file, or `codex_hooks = true` on Codex 0.124.0 to 0.128.0.
 
 ## What it covers
 
