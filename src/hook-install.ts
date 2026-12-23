@@ -25,8 +25,9 @@ export function userHookTargets(home = homedir()): HookTargets {
 // it. Run it against an empty temporary home only to learn the hook command and
 // the OpenCode plugin it generates, then apply the SDK's own JSON update to the
 // real files. Every update is prepared before the first write, and each file is
-// read again just before it is written.
-export function installHooksWithoutCodexConfig(targets: HookTargets, options: HookInstallOptions, install = installSessionStartHooks): string[] {
+// read again just before it is written. By default one failure writes nothing;
+// `independent` still writes the files whose own update succeeded.
+export function installHooksWithoutCodexConfig(targets: HookTargets, options: HookInstallOptions, install = installSessionStartHooks, independent = false): string[] {
   const scratch = mkdtempSync(join(tmpdir(), `${options.marker}-hooks-`));
   const failures: string[] = [];
   let command: string | undefined;
@@ -52,6 +53,7 @@ export function installHooksWithoutCodexConfig(targets: HookTargets, options: Ho
   if (!plugin.source.startsWith(`// ${managed}\n`)) return [`axi-sdk-js generated an OpenCode plugin without the "// ${managed}" header. Nothing was written`];
 
   const updates: { path: string; before: string | undefined; content: string }[] = [];
+  const skipped: string[] = [];
   for (const path of [targets.claude, targets.codex, join(targets.openCodePlugins, plugin.name)]) {
     try {
       const before = read(path);
@@ -62,13 +64,16 @@ export function installHooksWithoutCodexConfig(targets: HookTargets, options: Ho
         content = changed ? `${JSON.stringify(updated, null, 2)}\n` : before ?? "";
       } else if (before !== undefined && !before.includes(managed)) {
         failures.push(`${path}: refusing to overwrite unmanaged OpenCode plugin`);
+        skipped.push(path);
+        continue;
       }
       if (content !== before) updates.push({ path, before, content });
     } catch (error) {
       failures.push(`${path}: ${describe(error)}`);
+      skipped.push(path);
     }
   }
-  if (failures.length > 0) return [...failures, "Nothing was written"];
+  if (failures.length > 0 && !independent) return [...failures, "Nothing was written"];
 
   const written: string[] = [];
   for (const { path, before, content } of updates) {
@@ -85,7 +90,7 @@ export function installHooksWithoutCodexConfig(targets: HookTargets, options: Ho
     }
   }
   if (failures.length === 0) return [];
-  const unwritten = updates.map(update => update.path).filter(path => !written.includes(path));
+  const unwritten = [...skipped, ...updates.map(update => update.path).filter(path => !written.includes(path))];
   return [...failures, `Written: ${written.join(", ") || "none"}`, `Not written: ${unwritten.join(", ")}`, "Fix the cause, then run setup hooks again"];
 }
 

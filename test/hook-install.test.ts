@@ -80,3 +80,15 @@ it("still refuses an unmanaged OpenCode plugin without writing anything", () => 
   ]);
   expect(readdirSync(root)).toEqual([".config"]);
 });
+
+it("in independent mode still writes the files whose own update succeeded", () => {
+  const root = home();
+  const targets = userHookTargets(root);
+  mkdirSync(join(root, ".claude"));
+  writeFileSync(targets.claude, "{broken");
+  const failures = installHooksWithoutCodexConfig(targets, options, undefined, true);
+  expect(failures[0]).toMatch(new RegExp(`^${targets.claude.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}: `));
+  expect(failures.slice(1)).toEqual([`Written: ${targets.codex}, ${plugin(root)}`, `Not written: ${targets.claude}`, "Fix the cause, then run setup hooks again"]);
+  expect(readFileSync(targets.claude, "utf8")).toBe("{broken");
+  expect(existsSync(targets.codex) && existsSync(plugin(root))).toBe(true);
+});
