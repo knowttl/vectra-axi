@@ -1,16 +1,16 @@
 import { AxiError } from "axi-sdk-js";
 import { collect, DEFAULT_COLLECTION_LIMIT, resume } from "./collections.js";
+import { apiPath, apiUrl, echoedApiUrl } from "./api-write.js";
 import { inventory } from "./catalogue.js";
 import type { CapabilityOperation } from "./inventory/schema.js";
 import { fieldSelection, type Session } from "./session.js";
 
-// API-01: reviewed raw-read surface over the operation catalogue. `api get`
-// addresses an allowlisted GET read operation by its inventory ID and passes
-// only that operation's recorded query keys, path template variables and
-// fields. There is no URL/host argument, no custom header and no other
-// method: the destination is always the configured profile's instance through
-// the existing session seams. Reads use the same profile, auth, redaction,
-// output-limit and truncation contracts as the named leaves.
+// API-01: raw reads. `api get <route>` sends one GET to any path under the
+// profile's version root, as the raw writes do, and the credential's role
+// decides what it may read. `api get --operation <id>` keeps the reviewed
+// shortcut over catalogued GET reads with their paging and field policy.
+// Both stay on the configured instance through the session seams, with the
+// same auth, redaction, response size cap and truncation as the named leaves.
 
 // Longest inline string kept verbatim, matching the named detail leaves.
 export const RAW_TRUNCATE_AT = 1200;
@@ -75,11 +75,50 @@ export function rawAllowed(operation: CapabilityOperation): boolean {
 export function rawOperation(flags: ReadonlyMap<string, string | boolean>): CapabilityOperation {
   const raw = flags.get("operation");
   if (typeof raw !== "string" || !raw.trim()) {
-    invalid("api get requires --operation <id>",
-      "Pass a reviewed operation ID, for example --operation qux.detection.list",
-      "See docs/coverage.md for the allowlisted operations");
+    invalid("api get requires a <route> argument or --operation <id>",
+      "Pass an API path, for example vectra-axi api get /api/v2.5/detections --query state=active",
+      "Or pass a reviewed operation ID, for example --operation qux.detection.list");
   }
   return rawRecord(raw.trim());
+}
+
+export type RawRoute = { path: string; rawQuery: string };
+
+const OPERATION_ONLY_FLAGS = ["path", "fields", "limit", "cursor"] as const;
+
+// Path-mode flags are checked before any configuration, credential or HTTP work.
+export function rawRoute(flags: ReadonlyMap<string, string | boolean>): RawRoute | undefined {
+  const route = flags.get("route");
+  if (route === undefined) return undefined;
+  if (flags.has("operation")) invalid("A <route> argument cannot be combined with --operation");
+  for (const name of OPERATION_ONLY_FLAGS) {
+    if (flags.has(name)) {
+      invalid(`--${name} applies only to --operation reads`,
+        name === "path" ? "Write the identifiers into the route itself, for example /api/v2.5/detections/42"
+          : "Pass server-side paging and field parameters with --query, for example --query page_size=20");
+    }
+  }
+  const query = flags.get("query");
+  if (query !== undefined && typeof query !== "string") invalid("--query needs name=value pairs joined with &");
+  return {
+    path: apiPath("api get", route, "vectra-axi api get /api/v2.5/detections --query state=active"),
+    rawQuery: query ?? "",
+  };
+}
+
+async function runRouteGet(session: Session, route: RawRoute, full: boolean): Promise<LeafResult> {
+  const url = apiUrl(session.profile, route.path, route.rawQuery, "Raw API reads", true);
+  const { body } = await session.requestPath(url);
+  const request = { method: "GET", url: echoedApiUrl(session.profile, { text: session.redactText }, route.path, route.rawQuery) };
+  const result = truncateValue(body, full);
+  return { failed: false, output: {
+    profile: session.profile.name,
+    request,
+    status: 200,
+    ...(Array.isArray(result) ? { total: result.length, count: `${result.length} rows`, rows: result } : { result }),
+    complete: true,
+    ...(isTruncated(result) ? { help: truncatedHelp(true) } : {}),
+  } };
 }
 
 const PAIR_KEY = /^[A-Za-z0-9_]+$/;
@@ -250,6 +289,8 @@ function isTruncated(value: unknown): boolean {
 // responses through the session. Generation mismatches surface from the
 // session as OPERATION_UNKNOWN with generation guidance.
 export async function runApiGet(session: Session, flags: ReadonlyMap<string, string | boolean>): Promise<LeafResult> {
+  const route = rawRoute(flags);
+  if (route) return runRouteGet(session, route, flags.has("full"));
   const record = rawOperation(flags);
   const pathParams = rawPathParams(record, flags);
   const query = rawQuery(record, flags);

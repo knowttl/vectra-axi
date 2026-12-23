@@ -208,7 +208,9 @@ Do not automatically replay ambiguous mutations.
 ## Later mutation coordinator
 
 See [the command reference](commands.md) for the shipped operation surface.
-Reviewed raw reads use the same operation catalogue and session and cannot bypass sensitive-route policy.
+Raw reads (`api get <route>`) reach any path under the version root, as the raw writes do, so the credential's Vectra role decides what an agent can read.
+They use the same session credential seam and cannot reach the blocked credential-export or token routes.
+`api get --operation <id>` keeps the catalogued operation, query and field policy.
 The [raw API write passthrough](writes.md#raw-api-writes) uses the same mutation sender and credential seam as named writes.
 The coordinator gates below apply to named write commands.
 

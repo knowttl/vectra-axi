@@ -73,8 +73,12 @@ On cursor resume, completeness describes exhaustion from that position, not whet
   Access or licence denial is an error, never an empty success.
 - Exit codes are 0 for success, 1 for runtime failure, and 2 for usage failure.
 
-`api get` accepts inventory operation IDs, recorded path/query keys, and recorded field projections only.
-It does not accept arbitrary URLs, headers, methods, or credential-export operations.
+`api get <route>` sends one GET to any path under the profile's `/api/v<version>/` root, absolute or relative to it, with free-form `--query` pairs.
+The credential's Vectra role decides what it can read, and a 401, 403 or other refusal is passed on as an error with exit 1.
+Every returned field is shown, except values whose field name marks them as a credential (for example `password`, `token`, `api_key` or `client_secret`), which stay redacted.
+The tool's own credential is redacted everywhere, export settings keep their stricter redaction, and the 8 MiB response cap and long-text truncation apply.
+It does not accept another host, custom headers or another method, and it refuses the sensor-token, AWS connector credential and OAuth token routes, including paths below them.
+`api get --operation <id>` keeps the catalogued shortcut with recorded path/query keys, field projections and collection paging.
 Quote `--path` and `--query` pairs joined with `&`, and percent-encode reserved characters inside values.
 Checkpoint and date-window operations use their named commands instead.
 

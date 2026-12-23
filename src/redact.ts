@@ -20,6 +20,17 @@ export function redactExportSettings(value: unknown, redactor = new SecretRedact
   return redactor.payload(value);
 }
 
+// Raw reads show every field the vendor returns except values whose field
+// name marks them as a credential.
+const CREDENTIAL_FIELD = /password|passwd|pass.?phrase|secret|token|api.?key|access.?key|private.?key|credential|authorization|connection.?string|accountkey|sas.?token/i;
+
+export function redactCredentialFields(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(redactCredentialFields);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, child]) =>
+    [key, CREDENTIAL_FIELD.test(key) && child !== null && typeof child !== "boolean" && typeof child !== "number" ? REDACTED : redactCredentialFields(child)]));
+  return value;
+}
+
 // One invocation owns this registry, including secrets from every configured profile.
 export class SecretRedactor {
   readonly responseDiagnostics = new ResponseDiagnostics(this, ["RESPONSE_INVALID", "MALFORMED_RESPONSE"]);
