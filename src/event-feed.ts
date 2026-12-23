@@ -4,8 +4,8 @@ import { z } from "zod";
 import type { Session } from "./session.js";
 
 // RUX-03 shared checkpoint-feed machinery, extracted from part a
-// (detection events) for reuse by the audit event feed rather than
-// duplicating the engine per feed. The CORE-02 collection reader serves
+// (detection events) for reuse by the entity-scoring and audit event feeds
+// rather than duplicating the engine per feed. The CORE-02 collection reader serves
 // count/results/next collections only, so checkpoint feeds
 // (paging:checkpoint) own this single-batch runner: one session request
 // serves one read, continuation replays the returned checkpoint verbatim,
