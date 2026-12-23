@@ -31,6 +31,8 @@ const TIME = new Date(NOW).toISOString();
 const enabledProfile = { kind: "qux", origin: "https://fixture.invalid", apiVersion: "2.5", auth: "token",
   tokenEnv: "SENTINEL_TOKEN", writes: { allowWrites: true, operations: ["qux.fixture.write"] } };
 const disabledProfile = { kind: "qux", origin: "https://fixture.invalid", apiVersion: "2.5", auth: "token",
+  tokenEnv: "SENTINEL_TOKEN", writes: { allowWrites: false, operations: ["qux.fixture.write"] } };
+const unsetProfile = { kind: "qux", origin: "https://fixture.invalid", apiVersion: "2.5", auth: "token",
   tokenEnv: "SENTINEL_TOKEN" };
 const mutation: MutationDefinition = { operation: "qux.fixture.write", method: "POST",
   path: "/api/v2.5/fixture/notes", effect: "write", target: "fixture-note-1",
@@ -70,11 +72,30 @@ const readState = async (): Promise<unknown> => ({ notes: [] });
 const auditLines = (path = auditPath): Record<string, unknown>[] =>
   readFileSync(path, "utf8").trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
 
-it("refuses writes by default even with execution requested", async () => {
+it("refuses writes when the profile turns them off, even with execution requested", async () => {
   const transport = vi.fn<RawTransport>().mockResolvedValue(ok({ id: 1 }));
   const { coordinator: writes } = coordinator({ profile: selected({ ...disabledProfile }), transport });
   await expect(writes.execute(mutation, { execute: true, readState }))
-    .rejects.toMatchObject({ code: "WRITES_DISABLED" });
+    .rejects.toMatchObject({ code: "WRITES_DISABLED", message: expect.stringContaining("writes.allowWrites is false") });
+  expect(transport).not.toHaveBeenCalled();
+});
+
+it("allows every write when the profile has no write setting", async () => {
+  const transport = vi.fn<RawTransport>().mockResolvedValue(ok({ id: 1 }));
+  const { coordinator: writes } = coordinator({ profile: selected({ ...unsetProfile }), transport });
+  expect(writes.scope).toMatchObject({ allowWrites: true });
+  expect(writes.scope.operations).toBeUndefined();
+  expect((await writes.execute(mutation, { readState })).kind).toBe("dry-run");
+  expect((await writes.execute({ ...mutation, operation: "qux.other.write" }, { execute: true, readState })).kind).toBe("success");
+  expect(transport).toHaveBeenCalledTimes(1);
+});
+
+it("keeps the old closed default in a hosted run without a write setting", async () => {
+  vi.stubEnv("VECTRA_AXI_HOSTED", "1");
+  const transport = vi.fn<RawTransport>().mockResolvedValue(ok({ id: 1 }));
+  const { coordinator: writes } = coordinator({ profile: selected({ ...unsetProfile }), transport });
+  expect(writes.scope).toMatchObject({ allowWrites: false, operations: [] });
+  await expect(writes.execute(mutation, { readState })).rejects.toMatchObject({ code: "WRITES_DISABLED", message: expect.stringContaining("hosted run") });
   expect(transport).not.toHaveBeenCalled();
 });
 
@@ -104,7 +125,7 @@ it("uses the environment-selected profile's own scope", async () => {
   expect(profile.name).toBe("other");
   const transport = vi.fn<RawTransport>().mockResolvedValue(ok({ id: 1 }));
   const { coordinator: writes } = coordinator({ profile, transport });
-  expect(writes.scope.operations).toEqual([]);
+  expect(writes.scope).toMatchObject({ allowWrites: false, operations: ["qux.fixture.write"] });
   await expect(writes.execute(mutation, { execute: true, readState }))
     .rejects.toMatchObject({ code: "WRITES_DISABLED" });
   expect(transport).not.toHaveBeenCalled();
@@ -114,7 +135,7 @@ it("freezes the original scope and origin at creation", async () => {
   const profile = selected();
   const transport = vi.fn<RawTransport>().mockResolvedValue(ok({ id: 1 }));
   const { coordinator: writes } = coordinator({ profile, transport });
-  profile.writes?.operations.push("qux.other.write");
+  profile.writes?.operations?.push("qux.other.write");
   profile.origin = "https://evil.invalid";
   await expect(writes.execute({ ...mutation, operation: "qux.other.write" }, { execute: true, readState }))
     .rejects.toMatchObject({ code: "OPERATION_NOT_WRITABLE" });
@@ -129,7 +150,7 @@ it("refuses changes to the exposed policy of a disabled coordinator", async () =
   const { coordinator: writes } = coordinator({ profile: selected({ ...disabledProfile }), transport });
   expect(Reflect.set(writes.scope, "allowWrites", true)).toBe(false);
   expect(Reflect.set(writes.scope, "operations", ["qux.fixture.write"])).toBe(false);
-  expect(Reflect.set(writes.scope.operations, "0", "qux.fixture.write")).toBe(false);
+  expect(Reflect.set(writes.scope.operations!, "0", "qux.other.write")).toBe(false);
   expect(Reflect.set(writes.scope, "origin", "https://evil.invalid")).toBe(false);
   expect(Reflect.set(writes.scope, "apiVersion", "3.4")).toBe(false);
   await expect(writes.execute(mutation, { execute: true, readState })).rejects.toMatchObject({ code: "WRITES_DISABLED" });
@@ -464,9 +485,13 @@ it("keeps the fixture mutation out of the read session", async () => {
   expect(transport).not.toHaveBeenCalled();
 });
 
-it("validates the hand-edited write policy at load", () => {
+it("validates the write policy at load and keeps an empty list as a restriction", async () => {
+  const transport = vi.fn<RawTransport>();
+  const { coordinator: empty } = coordinator({ profile: selected({ ...enabledProfile, writes: { allowWrites: true, operations: [] } }), transport });
+  await expect(empty.execute(mutation, { readState })).rejects.toMatchObject({ code: "WRITES_DISABLED", message: expect.stringContaining("writes.operations is empty") });
+  expect(transport).not.toHaveBeenCalled();
   writeFileSync(configPath, JSON.stringify({ profiles: { lab: { ...enabledProfile,
-    writes: { allowWrites: true, operations: [] } } } }));
+    writes: { allowWrites: true, operations: [""] } } } }));
   expect(() => loadConfig(configPath)).toThrow(expect.objectContaining({ code: "CONFIG_INVALID" }));
   writeFileSync(configPath, JSON.stringify({ profiles: { lab: { ...enabledProfile,
     writes: { allowWrites: "yes", operations: ["qux.fixture.write"] } } } }));

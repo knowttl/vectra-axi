@@ -41,7 +41,8 @@ describe("generated release records", () => {
   it.each([...new Set(inventory.operations
     .filter((operation) => operation.disposition === "named" && operation.command)
     .map((operation) => operation.command!))]
-    .filter((leaf) => !inventory.operations.some((operation) =>
+    // api get reads any path on either generation, so its catalogued QUX settings reads do not narrow it.
+    .filter((leaf) => leaf !== "api get" && !inventory.operations.some((operation) =>
       operation.disposition === "named" && operation.command === leaf && operation.deployment === "rux")))
   ("keeps QUX-only deployment wording in %s help", (leaf) => {
     expect(help(leaf).description).toMatch(/\bQUX\b/);

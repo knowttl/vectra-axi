@@ -4,6 +4,7 @@ import type { LeafResult, NoteKind } from "./notes.js";
 import type { Session } from "./session.js";
 import { bulkTargetLabel } from "./tags-bulk.js";
 import type { MutationCoordinator, MutationDefinition } from "./writes.js";
+import { rejection } from "./writes.js";
 
 export async function runNoteBulk(
   session: Session,
@@ -60,6 +61,6 @@ export async function runNoteBulk(
   if (result.kind === "noop") throw new Error("Bulk note appends never report no-op");
   return { failed: true, output: {
     ...common, audit: result.auditId,
-    error: result.kind === "failed" ? `Bulk note append was rejected with status ${result.status}` : result.guidance,
+    error: result.kind === "failed" ? rejection(result, `Bulk note append was`) : result.guidance,
   } };
 }

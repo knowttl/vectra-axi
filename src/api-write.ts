@@ -1,5 +1,5 @@
 import { AxiError } from "axi-sdk-js";
-import type { LoadedConfig, SelectedProfile } from "./profiles.js";
+import { profileAccess, type LoadedConfig, type SelectedProfile } from "./profiles.js";
 import type { SecretRedactor } from "./redact.js";
 import { assertRawDestination, type MutationMethod, type RawTransport } from "./session.js";
 import { sendPassthroughWrite } from "./writes.js";
@@ -80,7 +80,7 @@ export function apiWriteRequest(leaf: ApiWriteLeaf, flags: ReadonlyMap<string, s
   };
 }
 
-export function apiUrl(profile: RouteProfile, path: string, rawQuery: string, surface: string): string {
+export function apiUrl(profile: RouteProfile, path: string, rawQuery: string, surface: string, showSecrets = false): string {
   const prefix = `/api/v${profile.apiVersion}/`;
   if (path.startsWith("/") && !path.startsWith(prefix)) {
     throw new AxiError(`Refusing API path outside ${prefix}`, "DESTINATION_DENIED", [
@@ -88,12 +88,12 @@ export function apiUrl(profile: RouteProfile, path: string, rawQuery: string, su
     ]);
   }
   const url = buildApiWriteUrl(profile, path, new URLSearchParams(rawQuery));
-  assertRawDestination(profile, url, surface);
+  assertRawDestination(profile, url, surface, showSecrets);
   return url.href;
 }
 
 export function apiWriteUrl(profile: SelectedProfile, request: ApiWriteRequest): string {
-  return apiUrl(profile, request.path, request.rawQuery, "Raw API writes");
+  return apiUrl(profile, request.path, request.rawQuery, "Raw API writes", profileAccess(profile).showSecrets);
 }
 
 export function echoedApiUrl(profile: RouteProfile, redactor: Pick<SecretRedactor, "text">, path: string, rawQuery: string): string {
@@ -117,6 +117,7 @@ export async function runApiWrite(args: {
 }): Promise<Record<string, unknown>> {
   const { request, profile, redactor } = args;
   const url = apiWriteUrl(profile, request);
+  if (request.body !== undefined) redactor.callerSecrets(JSON.parse(request.body));
   const response = await sendPassthroughWrite({ profile, configPath: args.configPath, redactor,
     transport: args.transport, method: request.method, url, ...(request.body === undefined ? {} : { body: request.body }) });
   return {

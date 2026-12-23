@@ -4,6 +4,7 @@ import { AxiError } from "axi-sdk-js";
 import { decodeTags, type LeafResult, type NoteKind } from "./notes.js";
 import type { Session } from "./session.js";
 import type { MutationCoordinator, MutationDefinition } from "./writes.js";
+import { rejection } from "./writes.js";
 import { tagDiff } from "./tags.js";
 
 // WRITE-05: bulk tag set/delete across explicit detection, host or account
@@ -245,7 +246,7 @@ export async function runTagBulk(
   const targets = bulkTargetLabel(kind, ids);
   // The preview pass reads every target through the READ-03 route and
   // passes each per-target definition through the coordinator gates, so
-  // forced read-only, hand opt-in and configured scope apply to the whole
+  // forced read-only and the profile's write restrictions apply to the whole
   // run before confirmation. A denied or malformed read aborts the run
   // before anything is sent rather than mutating off incomplete reads.
   const previewed: { id: number; current: string[]; desired: string[] }[] = [];
@@ -333,7 +334,9 @@ export async function runTagBulk(
         results.push({ id, outcome: "applied", added, removed, tags: [...desired], audit: result.auditId });
       } else if (result.kind === "failed") {
         results.push({ id, outcome: "failed",
-          error: `tag ${action} for ${target} was rejected with status ${result.status}`, audit: result.auditId });
+          // "Nothing was changed" only while no earlier target was applied.
+          error: results.some((done) => done.outcome === "applied") ? `tag ${action} for ${target} was rejected with status ${result.status}`
+            : rejection(result, `tag ${action} for ${target} was`), audit: result.auditId });
       } else if (result.kind === "unknown") {
         results.push({ id, outcome: "unknown", error: result.guidance, audit: result.auditId });
       } else {

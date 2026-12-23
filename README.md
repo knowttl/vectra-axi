@@ -10,7 +10,8 @@ Vectra AI QUX and RUX CLI for agents and the humans running them, with bounded r
 
 Investigating Vectra detections through REST means handling deployment-specific routes, authentication, pagination and verbose responses in each agent session.
 vectra-axi exposes reviewed QUX and RUX operations with compact TOON output, bounded reads and actionable next steps.
-Named write commands require a profile allowlist, a preview and explicit execution gates; the raw `api` write passthrough does not.
+Named write commands require a preview and explicit execution gates, while the raw `api` write passthrough sends at once.
+Both follow the API credential's own permissions and the profile's optional restrictions.
 It uses Vectra APIs directly without an MCP server; an inventory entry alone never enables an operation.
 
 ## Quickstart
@@ -85,13 +86,18 @@ Group help lists immediate choices; incomplete commands exit 2 with a focused he
 
 ## Safety
 
-Named write commands are disabled by default, even with an upstream write-capable credential.
-They require hand-edited `writes.allowWrites: true` and an exact operation in `writes.operations`.
+The API credential's own role and licence decide what a profile can read and change.
+With no write setting, named writes and raw `api` writes are allowed for file and environment profiles alike.
+`VECTRA_AXI_READ_ONLY=1` refuses every write and always wins.
+Optional profile restrictions narrow it further: `writes.allowWrites: false` refuses named and raw writes, and a `writes.operations` list keeps exactly the named operations it lists, including an empty list that refuses them all.
 Omitting `--execute` previews; `--dry-run` explicitly previews and cannot combine with `--execute`.
-Execution requires `--execute --confirm '<exact target>'`; previews may read current state and require the allowlist too.
-`VECTRA_AXI_READ_ONLY=1` overrides every profile's write opt-in; there is no `VECTRA_AXI_ALLOW_*` environment gate.
+Execution requires `--execute --confirm '<exact target>'`, and previews are allowed whenever the write is.
 Named mutations require a durable redacted journal; never replay an unknown outcome without reading back.
-`api post|put|patch|delete <path>` sends a [raw API write](docs/writes.md#raw-api-writes) immediately unless forced read-only is enabled.
+`api post|put|patch|delete <path>` sends a [raw API write](docs/writes.md#raw-api-writes) immediately, with no preview.
+A 401 or 403 answer to a write is reported as refused with nothing changed, together with the vendor's redacted reason.
+Secret values the API returns are shown as `***redacted***` until the profile sets `showSecrets: true`, or `VECTRA_AXI_SHOW_SECRETS=true` for an environment profile.
+The profile's own token, client secret and access tokens are never shown, and the token exchange route stays refused.
+When Artium hosts the tool it sets `VECTRA_AXI_HOSTED=1`, and absent settings then keep writes off and secrets hidden.
 Pre-send re-reads detect conflicts but do not provide atomic server-side concurrency protection.
 Secrets use environment or protected-file references, never argv or inline config values; TLS verification is mandatory.
 See the [write gates and scope matrix](docs/writes.md), [upstream permissions](docs/permissions.md) and [credential handling](docs/configuration.md#profiles-and-secretrefs).
@@ -112,6 +118,8 @@ Selection follows `--profile`, `VECTRA_AXI_PROFILE`, a complete env profile, `de
 | `VECTRA_AXI_CONFIG` | Config file | Platform path above |
 | `VECTRA_AXI_PROFILE` | Profile selector | Selection above |
 | `VECTRA_AXI_READ_ONLY` | Force read-only for named and raw `api` writes: `1` / `true`; `0` / `false` disables override | Off; invalid values fail closed |
+| `VECTRA_AXI_SHOW_SECRETS` | Show secret values the API returns, for an environment profile: `1` / `true` | Off; invalid values fail closed |
+| `VECTRA_AXI_HOSTED` | Set by a host such as Artium: absent settings keep writes off and secrets hidden | Off; invalid values fail closed |
 | `VECTRA_AXI_WRITE_LOG` | [Named write journal](docs/configuration.md#paths-and-selection) | `writes.log` in state directory |
 | `VECTRA_AXI_KIND` | Env profile deployment kind | Unset |
 | `VECTRA_AXI_ORIGIN` | Env profile HTTPS origin | Unset |

@@ -3,6 +3,7 @@ import type { LeafResult } from "./notes.js";
 import type { Session } from "./session.js";
 import { bulkTargetLabel, MAX_BULK_TAG_TARGETS } from "./tags-bulk.js";
 import type { MutationCoordinator, MutationDefinition } from "./writes.js";
+import { rejection } from "./writes.js";
 
 export async function runDetectionState(
   session: Session,
@@ -98,7 +99,7 @@ export async function runDetectionState(
   if (result.kind === "success") return { failed: false, output: { ...common, ...(fixed ? { mark_as_fixed: value === "true" } : { state: action === "close" ? "closed" : "opened" }), audit: result.auditId } };
   return { failed: true, output: {
     ...common, audit: result.auditId,
-    error: result.kind === "failed" ? `Detection ${action} rejected with status ${result.status}` : result.guidance,
+    error: result.kind === "failed" ? rejection(result, `Detection ${action}`) : result.guidance,
     help: ["Read back every target with `vectra-axi detection show --profile <name> --id <id>` before doing anything else; never replay an unknown outcome"],
   } };
 }

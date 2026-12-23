@@ -51,8 +51,9 @@ describe("hookSummary", () => {
     expect(out).toContain("qux.host.tag.set");
     expect(out).toContain("cloud");
     expect(out).toContain("rux");
-    expect(out).toContain("disabled");
+    expect(out).toContain("cloud,rux,all");
     expect(out).toContain("vectra-axi doctor");
+    expect(hookSummary({ version, env: hookEnv({ VECTRA_AXI_HOSTED: "1" }), configPath: mixedConfig })).toContain("cloud,rux,disabled");
   });
 
   it("reports configuration invalid for malformed or missing files", () => {
@@ -127,7 +128,7 @@ describe("vectra-axi-hook entry point", () => {
     expect(result.status).toBe(0);
     expect(result.stderr).toBe("");
     for (const fragment of ["configured", version, "lab", "qux", "cloud", "rux",
-      "qux.host.tag.set", "disabled", "vectra-axi doctor"]) {
+      "qux.host.tag.set", "cloud,rux,all", "vectra-axi doctor"]) {
       expect(result.stdout).toContain(fragment);
     }
     expect(result.stdout).not.toContain("hook-token-SENTINEL");

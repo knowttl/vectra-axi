@@ -7,9 +7,9 @@ import { authFailure, resolveToken, tlsOptions } from "./auth.js";
 import { inventory } from "./catalogue.js";
 import type { CapabilityOperation } from "./inventory/schema.js";
 import { oauthCredentials, tokenRoute, type OAuthCredential, type TokenTransport } from "./oauth.js";
-import type { LoadedConfig, SelectedProfile } from "./profiles.js";
+import { profileAccess, type LoadedConfig, type SelectedProfile } from "./profiles.js";
 import type { SecretRedactor } from "./redact.js";
-import { redactCredentialFields, redactExportSettings } from "./redact.js";
+import { redactExportSettings, SHOW_SECRETS_HINT } from "./redact.js";
 import { consumeMutationAuthorization } from "./writes.js";
 
 // Single HTTP seam for the session. Tests inject a fake; production uses nodeTransport.
@@ -27,6 +27,8 @@ export type SessionRequestOptions = {
   signal?: AbortSignal;
   pathParams?: Readonly<Record<string, string | number>>;
   query?: Readonly<Record<string, string | number | boolean>>;
+  // Write previews keep hiding secrets whatever showSecrets says.
+  hideSecrets?: boolean;
 };
 
 export type SessionResponse = { status: number; body: unknown; bodyDigest?: string };
@@ -58,6 +60,7 @@ export type Session = {
   resolveContinuation(operation: string, next: string, options?: Pick<SessionRequestOptions, "pathParams">): string;
   requestPath(url: string, signal?: AbortSignal): Promise<SessionResponse>;
   redactText(text: string): string;
+  readonly showSecrets: boolean;
 };
 
 const MAX_REDIRECTS = 3;
@@ -270,9 +273,12 @@ export function assertRawLocation(location: string): void {
 
 const versionRoot = (route: string): string => route.replace(/^\/api\/v[^/]+(?=\/|$)/, "");
 
-const SENSITIVE_ROUTES = [...new Set(inventory.operations
-  .filter((operation) => operation.disposition === "blocked" || operation.effect === "auth-exchange")
-  .map((operation) => versionRoot(canonicalApiPath(operation.path))))];
+const routesOf = (keep: (operation: CapabilityOperation) => boolean): string[] => [...new Set(inventory.operations
+  .filter(keep).map((operation) => versionRoot(canonicalApiPath(operation.path))))];
+// The tool's own token exchange: refused on every surface.
+const CREDENTIAL_ROUTES = routesOf((operation) => operation.effect === "auth-exchange");
+// Routes whose answer is a vendor secret: refused while secrets are hidden.
+const VENDOR_SECRET_ROUTES = routesOf((operation) => operation.effect !== "auth-exchange" && operation.disposition === "blocked");
 const HARMLESS_ROUTES = inventory.operations
   .filter((operation) => operation.disposition !== "blocked" && operation.effect !== "auth-exchange")
   .map((operation) => versionRoot(canonicalApiPath(operation.path.replace(/\{[^}]+\}/g, "x"))));
@@ -281,11 +287,14 @@ const EXPORT_SETTINGS_ROUTES = ["/settings/syslog_config", "/settings/kafka_conf
 const atOrBelow = (route: string, root: string): boolean => route === root || route.startsWith(`${root}/`);
 
 // Refused on every deployment, with everything below a route that has no
-// harmless route under it.
-export function sensitiveRoute(pathname: string): boolean {
-  const route = versionRoot(canonicalApiPath(pathname));
-  return SENSITIVE_ROUTES.some((root) => route === root
+// harmless route under it. Each segment is compared without a suffix after
+// its first dot or comma, so a format suffix or stray punctuation cannot
+// reach the same view under another name.
+export function sensitiveRoute(pathname: string, showSecrets = false): "credential" | "vendor-secret" | undefined {
+  const route = versionRoot(canonicalApiPath(pathname)).split("/").map((segment) => segment.replace(/[.,].*$/, "")).join("/");
+  const under = (roots: string[]) => roots.some((root) => route === root
     || route.startsWith(`${root}/`) && !HARMLESS_ROUTES.some((harmless) => harmless.startsWith(`${root}/`)));
+  return under(CREDENTIAL_ROUTES) ? "credential" : !showSecrets && under(VENDOR_SECRET_ROUTES) ? "vendor-secret" : undefined;
 }
 
 export function exportSettingsRoute(pathname: string): boolean {
@@ -297,7 +306,7 @@ export function exportSettingsRoute(pathname: string): boolean {
 // never reach the credential-export or token-exchange routes, on the first
 // hop and on every redirect.
 export function assertRawDestination(
-  profile: Pick<SelectedProfile, "kind" | "origin" | "apiVersion">, url: URL, surface: string,
+  profile: Pick<SelectedProfile, "kind" | "origin" | "apiVersion">, url: URL, surface: string, showSecrets = false,
 ): void {
   if (url.protocol !== "https:" || url.origin !== profile.origin || url.username || url.password
     || !canonicalApiPath(url.pathname).startsWith(versionPrefix(profile).toLowerCase())) {
@@ -305,9 +314,15 @@ export function assertRawDestination(
       `${surface} stay under ${profile.origin}${versionPrefix(profile)}; no credential was sent`,
     ]);
   }
-  if (sensitiveRoute(url.pathname)) {
-    throw new AxiError("Refusing sensitive Vectra route", "OPERATION_BLOCKED", [
-      `Credential, token and secret routes stay blocked on every surface, including ${surface.toLowerCase()}`,
+  const sensitive = sensitiveRoute(url.pathname, showSecrets);
+  if (sensitive === "credential") {
+    throw new AxiError("Refusing the tool's own token route", "OPERATION_BLOCKED", [
+      `The credential exchange stays blocked on every surface, including ${surface.toLowerCase()}`, "No credential was sent",
+    ]);
+  }
+  if (sensitive) {
+    throw new AxiError("Refusing a route that returns secrets while secrets are hidden", "OPERATION_BLOCKED", [
+      "No credential was sent", SHOW_SECRETS_HINT,
     ]);
   }
 }
@@ -464,6 +479,8 @@ export function createSession(args: {
   transport: RawTransport;
 }): Session {
   const { profile, configPath, redactor, transport } = args;
+  const showSecrets = profileAccess(profile).showSecrets;
+  redactor.showSecrets = showSecrets;
   const snapshot = { name: profile.name, kind: profile.kind, origin: profile.origin, apiVersion: profile.apiVersion,
     ...("applianceRelease" in profile && profile.applianceRelease ? { applianceRelease: profile.applianceRelease } : {}) };
   const credentials = credentialProvider({ profile, configPath, redactor, transport });
@@ -489,8 +506,10 @@ export function createSession(args: {
           ...(signal ? { signal } : {}) });
       if (response.status < 300 || response.status > 399) {
         const body = decodeResourceBody(profile, response, redactor);
+        const preview = options?.hideSecrets === true;
         const exportSettings = /^qux\.setting\.(syslog|kafka)\.show$/.test(operation);
-        return { status: 200, body: exportSettings ? redactExportSettings(body, redactor) : redactor.payload(body),
+        return { status: 200, body: exportSettings && (preview || !showSecrets) ? redactExportSettings(body, redactor, !preview)
+          : redactor.payload(body, preview ? { hide: true, mark: false } : {}),
           ...(exportSettings ? { bodyDigest: resourceDigest(body) } : {}) };
       }
       if (!response.location) {
@@ -529,7 +548,7 @@ export function createSession(args: {
   // redacted and export settings keep their stricter redaction.
   async function requestPath(url: string, signal?: AbortSignal): Promise<SessionResponse> {
     let current = url;
-    assertRawDestination(profile, new URL(current), "Raw API reads");
+    assertRawDestination(profile, new URL(current), "Raw API reads", showSecrets);
     ensureActive(signal);
     let authorization: string;
     try {
@@ -541,14 +560,14 @@ export function createSession(args: {
     for (let hops = 0; ; hops++) {
       ensureActive(signal);
       const target = new URL(current);
-      assertRawDestination(profile, target, "Raw API reads");
+      assertRawDestination(profile, target, "Raw API reads", showSecrets);
       const response = await sendRaw(profile, configPath, redactor, transport,
         { method: "GET", url: current, headers: { Authorization: authorization, Accept: "application/json" },
           ...(signal ? { signal } : {}) });
       if (response.status < 300 || response.status > 399) {
         const body = decodeResourceBody(profile, response, redactor);
-        return { status: 200, body: exportSettingsRoute(target.pathname)
-          ? redactExportSettings(body, redactor) : redactCredentialFields(redactor.payload(body)) };
+        return { status: 200, body: exportSettingsRoute(target.pathname) && !showSecrets
+          ? redactExportSettings(body, redactor, true) : redactor.credentialFields(redactor.payload(body)) };
       }
       if (!response.location) {
         throw new AxiError("Vectra redirect has no destination", "REQUEST_FAILED", [
@@ -571,7 +590,7 @@ export function createSession(args: {
     }
   }
 
-  return { profile: snapshot, request, resolveContinuation, requestPath, redactText: (text) => redactor.text(text),
+  return { profile: snapshot, request, resolveContinuation, requestPath, redactText: (text) => redactor.text(text), showSecrets,
     diagnosticsForError: (error) => redactor.responseDiagnostics.forError(error) };
 }
 
@@ -612,7 +631,7 @@ function assertMutationDestination(profile: SelectedProfile, url: string): void 
 // definitive server rejection (status known) from an ambiguous outcome.
 // The key is read only through mutationHttpStatus/mutationAccepted below.
 function mutationFailure(
-  message: string, code: string, suggestions: string[], details: { httpStatus: number; accepted?: boolean },
+  message: string, code: string, suggestions: string[], details: { httpStatus: number; accepted?: boolean; refused?: boolean },
 ): AxiError {
   return Object.assign(new AxiError(message, code, suggestions), { details });
 }
@@ -638,10 +657,26 @@ export function mutationAccepted(error: unknown): boolean {
   return false;
 }
 
+const REASON_LIMIT = 500;
+
+// The vendor's own reason for refusing a write, redacted like any answer.
+function vendorReason(bodyText: string, redactor: SecretRedactor): string | undefined {
+  let body: unknown;
+  try { body = JSON.parse(bodyText); } catch { return undefined; }
+  const record = body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
+  const reason = typeof body === "string" ? body
+    : ["detail", "error_description", "message", "error", "_meta"].map((key) => record[key])
+      .map((value) => value && typeof value === "object" && "message" in value ? (value as { message: unknown }).message : value)
+      .find((value): value is string => typeof value === "string" && value.trim() !== "");
+  return reason === undefined ? undefined : String(redactor.payload(reason.trim().slice(0, REASON_LIMIT)));
+}
+
 function decodeMutationBody(response: Awaited<ReturnType<RawTransport>>, redactor: SecretRedactor): unknown {
   const mapped = authFailure({ status: response.status });
   if (mapped) {
-    throw mutationFailure(mapped.message, mapped.code, mapped.suggestions, { httpStatus: response.status });
+    const reason = vendorReason(response.bodyText, redactor);
+    throw mutationFailure(`The API refused the write with HTTP ${response.status} and nothing was changed${reason ? `: ${reason}` : ""}`,
+      mapped.code, mapped.suggestions, { httpStatus: response.status, refused: true });
   }
   if (response.status < 200 || response.status > 299) {
     const failure = new AxiError(`Vectra mutation returned status ${response.status}`, "REQUEST_FAILED", [
@@ -663,6 +698,13 @@ function decodeMutationBody(response: Awaited<ReturnType<RawTransport>>, redacto
   }
 }
 
+// A definite 401 or 403 answer: the vendor refused the write and changed nothing.
+export function mutationRefusal(error: unknown): string | undefined {
+  const details = error && typeof error === "object" && "details" in error ? (error as { details?: unknown }).details : undefined;
+  return details && typeof details === "object" && (details as { refused?: unknown }).refused === true && error instanceof Error
+    ? error.message : undefined;
+}
+
 const mutationsNotSent = new WeakSet<object>();
 
 export function mutationNotSent(error: unknown): boolean {
@@ -682,6 +724,7 @@ export function createMutationSender(args: {
   // snapshotted: destination math uses this copy, never a later edit.
   // Secret values still resolve live from their environment references.
   const bound = { ...profile };
+  redactor.showSecrets = profileAccess(profile).showSecrets;
   const credentials = credentialProvider({ profile: bound, configPath, redactor, transport });
 
   async function send(

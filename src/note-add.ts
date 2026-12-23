@@ -3,6 +3,7 @@ import { AxiError } from "axi-sdk-js";
 import { noteOwnerId, type LeafResult, type NoteKind } from "./notes.js";
 import type { Session } from "./session.js";
 import type { MutationCoordinator, MutationDefinition } from "./writes.js";
+import { rejection } from "./writes.js";
 
 // WRITE-02: action-shaped note append for one detection, host or account.
 // The upstream contract (VAT set_*_note on the pinned commit) is POST
@@ -149,7 +150,7 @@ export async function runNoteAdd(
       type: kind,
       id,
       operation: definition.operation,
-      error: `note append for ${owner} was rejected with status ${result.status}`,
+      error: rejection(result, `note append for ${owner} was`),
       audit: result.auditId,
       help: [`Read back \`${noteListCommand(session, flags, kind, id)}\` before doing anything else`],
     } };

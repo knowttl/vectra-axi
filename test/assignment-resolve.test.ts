@@ -131,7 +131,7 @@ it.each([
 });
 
 it.each([
-  ["without opt-in", { ...enabled, writes: undefined }, undefined, [], "WRITES_DISABLED"],
+  ["with writes turned off", { ...enabled, writes: { allowWrites: false } }, undefined, [], "WRITES_DISABLED"],
   ["forced read-only", enabled, "1", [], "WRITES_DISABLED"],
   ["outside allowlist", { ...enabled, writes: { allowWrites: true, operations: ["qux.account.assignment.resolve"] } }, undefined, [], "OPERATION_NOT_WRITABLE"],
   ["without confirmation", enabled, undefined, ["--execute"], "CONFIRM_REQUIRED"],

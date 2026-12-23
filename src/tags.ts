@@ -3,6 +3,7 @@ import { AxiError } from "axi-sdk-js";
 import { decodeTags, noteOwnerId, type LeafResult, type NoteKind } from "./notes.js";
 import type { Session } from "./session.js";
 import type { MutationCoordinator, MutationDefinition } from "./writes.js";
+import { rejection } from "./writes.js";
 
 // WRITE-01: desired-state tag replace for one detection, host or account.
 // The upstream contract (VAT set_*_tags on the pinned commit) is a full
@@ -201,7 +202,7 @@ export async function runTagSet(
       type: kind,
       id,
       operation: definition.operation,
-      error: `tag replace for ${owner} was rejected with status ${result.status}`,
+      error: rejection(result, `tag replace for ${owner} was`),
       audit: result.auditId,
       help: [`Read back \`${tagCommand(session, flags, kind, "list", id)}\` before doing anything else`],
     } };

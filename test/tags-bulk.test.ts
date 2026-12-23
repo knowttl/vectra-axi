@@ -415,7 +415,8 @@ it.each(["accepted", "rejected", "timed out"] as const)(
     expect(seen.filter((call) => call.method === "PATCH")).toHaveLength(1);
   });
 
-it("refuses writes without hand opt-in", async () => {
+it("refuses writes in a hosted run without a write setting", async () => {
+  vi.stubEnv("VECTRA_AXI_HOSTED", "1");
   const seen: Seen[] = [];
   const profile = selected({ kind: "qux", origin: "https://fixture.invalid", apiVersion: "2.5",
     auth: "token", tokenEnv: "SENTINEL_TOKEN" });
@@ -481,7 +482,7 @@ const ruxProfile = { kind: "rux", origin: "https://fixture.invalid", apiVersion:
   writes: { allowWrites: true, operations: ["rux.host.tag.bulk-set"] } };
 
 it.each([
-  ["without opt-in", { ...ruxProfile, writes: undefined }, undefined, [], "WRITES_DISABLED"],
+  ["with writes turned off", { ...ruxProfile, writes: { allowWrites: false } }, undefined, [], "WRITES_DISABLED"],
   ["forced read-only", ruxProfile, "1", [], "WRITES_DISABLED"],
   ["outside the allowlist", { ...ruxProfile, writes: { allowWrites: true, operations: ["rux.host.tag.set"] } }, undefined, [], "OPERATION_NOT_WRITABLE"],
   ["without confirmation", ruxProfile, undefined, [], "CONFIRM_REQUIRED"],

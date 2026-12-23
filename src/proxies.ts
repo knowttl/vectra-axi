@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { LeafResult } from "./notes.js";
 import type { Session } from "./session.js";
 import type { MutationCoordinator, MutationDefinition } from "./writes.js";
+import { rejection } from "./writes.js";
 
 const proxySchema = z.object({
   id: z.string().min(1), address: z.string().refine((value) => isIP(value) !== 0),
@@ -109,7 +110,7 @@ export async function runProxyWrite(
   if (result.kind === "noop") return { failed: false, output: { ...common, state: "already in desired state (no-op)" } };
   if (result.kind === "success") return { failed: false, output: { ...common, state: "success", audit: result.auditId } };
   return { failed: true, output: { ...common, audit: result.auditId,
-    error: result.kind === "failed" ? `Proxy ${action} rejected with status ${result.status}` : result.guidance,
+    error: result.kind === "failed" ? rejection(result, `Proxy ${action}`) : result.guidance,
     help: [`Read back with \`vectra-axi proxy list --profile ${session.profile.name}\` before doing anything else; edits may change the proxy ID; never replay an unknown outcome`],
   } };
 }

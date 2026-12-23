@@ -2519,7 +2519,7 @@ Preview or execute disruptive Match enablement; changing state causes a reboot; 
     "--config <path>": "Read an explicit config; default VECTRA_AXI_CONFIG or the platform config directory",
     "--device <serial>": "Device serial (required)",
     "--value <true|false>": "Desired enablement (required); changing state causes a reboot; enabling requires a valid Match licence",
-    "--execute": "Send the mutation; default preview only; requires hand-edited profile opt-in and allowlist",
+    "--execute": "Send the mutation, previewing by default, within the profile's optional write restrictions",
     "--dry-run": "Preview without sending (default)",
     "--confirm <target>": "Exact preview target required with --execute"
   },
@@ -2550,7 +2550,7 @@ Upload Match rules through bounded multipart; licence required; RUX /rules/ is d
     "--profile <name>": "Select a profile by name; default environment, config default, then sole profile",
     "--config <path>": "Read an explicit config; default VECTRA_AXI_CONFIG or the platform config directory",
     "--file <path>": "Regular ruleset file path only, never stdin; maximum 5000000 bytes; preview and journal contain metadata only (required)",
-    "--execute": "Send the mutation; default preview only; requires hand-edited profile opt-in and allowlist",
+    "--execute": "Send the mutation, previewing by default, within the profile's optional write restrictions",
     "--dry-run": "Preview without sending (default)",
     "--confirm <target>": "Exact preview target required with --execute"
   },
@@ -2581,7 +2581,7 @@ Preview or execute gated Match ruleset delete
     "--profile <name>": "Select a profile by name; default environment, config default, then sole profile",
     "--config <path>": "Read an explicit config; default VECTRA_AXI_CONFIG or the platform config directory",
     "--uuid <uuid>": "Ruleset UUID (required)",
-    "--execute": "Send the mutation; default preview only; requires hand-edited profile opt-in and allowlist",
+    "--execute": "Send the mutation, previewing by default, within the profile's optional write restrictions",
     "--dry-run": "Preview without sending (default)",
     "--confirm <target>": "Exact preview target required with --execute"
   },
@@ -2613,7 +2613,7 @@ Preview or execute gated Match assignment set
     "--config <path>": "Read an explicit config; default VECTRA_AXI_CONFIG or the platform config directory",
     "--device <serial>": "Device serial (required)",
     "--uuid <uuid>": "Ruleset UUID (required)",
-    "--execute": "Send the mutation; default preview only; requires hand-edited profile opt-in and allowlist",
+    "--execute": "Send the mutation, previewing by default, within the profile's optional write restrictions",
     "--dry-run": "Preview without sending (default)",
     "--confirm <target>": "Exact preview target required with --execute"
   },
@@ -2645,7 +2645,7 @@ Preview or execute gated Match assignment delete
     "--config <path>": "Read an explicit config; default VECTRA_AXI_CONFIG or the platform config directory",
     "--device <serial>": "Device serial (required)",
     "--uuid <uuid>": "Ruleset UUID (required)",
-    "--execute": "Send the mutation; default preview only; requires hand-edited profile opt-in and allowlist",
+    "--execute": "Send the mutation, previewing by default, within the profile's optional write restrictions",
     "--dry-run": "Preview without sending (default)",
     "--confirm <target>": "Exact preview target required with --execute"
   },
@@ -2722,7 +2722,6 @@ Replace QUX internal-network lists; high risk: changes what is monitored or drop
 
 Replace QUX syslog export configuration; disruptive: redirects detection export (data egress)
 
-- `qux.setting.syslog.show`: QUX API 2.5
 - `qux.setting.syslog.set`: QUX API 2.5
 
 ```json
@@ -2753,7 +2752,6 @@ Replace QUX syslog export configuration; disruptive: redirects detection export 
 
 Replace QUX Kafka export configuration; disruptive: redirects detection export (data egress)
 
-- `qux.setting.kafka.show`: QUX API 2.5
 - `qux.setting.kafka.set`: QUX API 2.5
 
 ```json
@@ -3979,7 +3977,8 @@ QUX: checkpoint batch; --cursor/--from continuation, no --all; RUX: checkpoint b
 
 Read any API path under the profile's version root, or one catalogued GET operation by inventory ID
 
-Network command. Reads one QUX or RUX API path, or one catalogued GET operation, through the configured profile. The credential's role decides the answer.
+- `qux.setting.syslog.show`: QUX API 2.5
+- `qux.setting.kafka.show`: QUX API 2.5
 
 ```json
 {
@@ -4015,14 +4014,14 @@ Network command. Reads one QUX or RUX API path, or one catalogued GET operation,
 
 ## api post
 
-Send one raw POST to a permitted API path on the selected QUX or RUX profile. Set VECTRA_AXI_READ_ONLY=1 to disable writes.
+Send one raw POST to a permitted API path on the selected QUX or RUX profile. The credential's role decides it, and VECTRA_AXI_READ_ONLY=1 refuses it.
 
-Network command; sends one raw request to a QUX or RUX API path through the configured profile with no write scope, preview, confirmation or journal; `VECTRA_AXI_READ_ONLY=1` refuses it.
+Network command. Sends one raw request to a QUX or RUX API path through the configured profile with no preview, confirmation or journal. The credential's role decides the answer, and `VECTRA_AXI_READ_ONLY=1` or `writes.allowWrites: false` refuses it.
 
 ```json
 {
   "command": "vectra-axi api post",
-  "description": "Send one raw POST to a permitted API path on the selected QUX or RUX profile. Set VECTRA_AXI_READ_ONLY=1 to disable writes.",
+  "description": "Send one raw POST to a permitted API path on the selected QUX or RUX profile. The credential's role decides it, and VECTRA_AXI_READ_ONLY=1 refuses it.",
   "flags": {
     "--help": "Show concise help; default false",
     "--profile <name>": "Select a profile by name; default environment, config default, then sole profile",
@@ -4046,14 +4045,14 @@ Network command; sends one raw request to a QUX or RUX API path through the conf
 
 ## api put
 
-Send one raw PUT to a permitted API path on the selected QUX or RUX profile. Set VECTRA_AXI_READ_ONLY=1 to disable writes.
+Send one raw PUT to a permitted API path on the selected QUX or RUX profile. The credential's role decides it, and VECTRA_AXI_READ_ONLY=1 refuses it.
 
-Network command; sends one raw request to a QUX or RUX API path through the configured profile with no write scope, preview, confirmation or journal; `VECTRA_AXI_READ_ONLY=1` refuses it.
+Network command. Sends one raw request to a QUX or RUX API path through the configured profile with no preview, confirmation or journal. The credential's role decides the answer, and `VECTRA_AXI_READ_ONLY=1` or `writes.allowWrites: false` refuses it.
 
 ```json
 {
   "command": "vectra-axi api put",
-  "description": "Send one raw PUT to a permitted API path on the selected QUX or RUX profile. Set VECTRA_AXI_READ_ONLY=1 to disable writes.",
+  "description": "Send one raw PUT to a permitted API path on the selected QUX or RUX profile. The credential's role decides it, and VECTRA_AXI_READ_ONLY=1 refuses it.",
   "flags": {
     "--help": "Show concise help; default false",
     "--profile <name>": "Select a profile by name; default environment, config default, then sole profile",
@@ -4076,14 +4075,14 @@ Network command; sends one raw request to a QUX or RUX API path through the conf
 
 ## api patch
 
-Send one raw PATCH to a permitted API path on the selected QUX or RUX profile. Set VECTRA_AXI_READ_ONLY=1 to disable writes.
+Send one raw PATCH to a permitted API path on the selected QUX or RUX profile. The credential's role decides it, and VECTRA_AXI_READ_ONLY=1 refuses it.
 
-Network command; sends one raw request to a QUX or RUX API path through the configured profile with no write scope, preview, confirmation or journal; `VECTRA_AXI_READ_ONLY=1` refuses it.
+Network command. Sends one raw request to a QUX or RUX API path through the configured profile with no preview, confirmation or journal. The credential's role decides the answer, and `VECTRA_AXI_READ_ONLY=1` or `writes.allowWrites: false` refuses it.
 
 ```json
 {
   "command": "vectra-axi api patch",
-  "description": "Send one raw PATCH to a permitted API path on the selected QUX or RUX profile. Set VECTRA_AXI_READ_ONLY=1 to disable writes.",
+  "description": "Send one raw PATCH to a permitted API path on the selected QUX or RUX profile. The credential's role decides it, and VECTRA_AXI_READ_ONLY=1 refuses it.",
   "flags": {
     "--help": "Show concise help; default false",
     "--profile <name>": "Select a profile by name; default environment, config default, then sole profile",
@@ -4107,14 +4106,14 @@ Network command; sends one raw request to a QUX or RUX API path through the conf
 
 ## api delete
 
-Send one raw DELETE to a permitted API path on the selected QUX or RUX profile. Set VECTRA_AXI_READ_ONLY=1 to disable writes.
+Send one raw DELETE to a permitted API path on the selected QUX or RUX profile. The credential's role decides it, and VECTRA_AXI_READ_ONLY=1 refuses it.
 
-Network command; sends one raw request to a QUX or RUX API path through the configured profile with no write scope, preview, confirmation or journal; `VECTRA_AXI_READ_ONLY=1` refuses it.
+Network command. Sends one raw request to a QUX or RUX API path through the configured profile with no preview, confirmation or journal. The credential's role decides the answer, and `VECTRA_AXI_READ_ONLY=1` or `writes.allowWrites: false` refuses it.
 
 ```json
 {
   "command": "vectra-axi api delete",
-  "description": "Send one raw DELETE to a permitted API path on the selected QUX or RUX profile. Set VECTRA_AXI_READ_ONLY=1 to disable writes.",
+  "description": "Send one raw DELETE to a permitted API path on the selected QUX or RUX profile. The credential's role decides it, and VECTRA_AXI_READ_ONLY=1 refuses it.",
   "flags": {
     "--help": "Show concise help; default false",
     "--profile <name>": "Select a profile by name; default environment, config default, then sole profile",

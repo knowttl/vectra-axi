@@ -212,7 +212,7 @@ describe.each(["host", "account"] as const)("RUX %s assignment set", (kind) => {
   });
 
   it.each([
-    ["without opt-in", { ...cloudProfile, writes: undefined }, undefined, execute, "WRITES_DISABLED"],
+    ["with writes turned off", { ...cloudProfile, writes: { allowWrites: false } }, undefined, execute, "WRITES_DISABLED"],
     ["read-only override", cloudProfile, "1", execute, "WRITES_DISABLED"],
     ["outside allowlist", { ...cloudProfile, writes: { allowWrites: true, operations: [`rux.${kind}.assignment.unassign`] } }, undefined, execute, "OPERATION_NOT_WRITABLE"],
     ["missing confirmation", cloudProfile, undefined, ["--execute"], "CONFIRM_REQUIRED"],
@@ -515,7 +515,8 @@ it("blocks assignment writes without confirmation before audit intent", async ()
   expect(() => readFileSync(auditPath, "utf8")).toThrow();
 });
 
-it("refuses writes without hand opt-in", async () => {
+it("refuses writes in a hosted run without a write setting", async () => {
+  vi.stubEnv("VECTRA_AXI_HOSTED", "1");
   const seen: SeenCall[] = [];
   const profile = selected({ kind: "qux", origin: "https://fixture.invalid", apiVersion: "2.5",
     auth: "token", tokenEnv: "SENTINEL_TOKEN" });
@@ -573,7 +574,7 @@ it("reports a definitive failure when the server rejects the change", async () =
     "--execute", "--confirm", "host 7"]);
   expect(result.failed).toBe(true);
   expect(result.output).toMatchObject({
-    error: "assignment for host 7 was rejected with status 403",
+    error: "The API refused the write with HTTP 403 and nothing was changed",
     audit: expect.any(String),
     help: ["Read back `vectra-axi assignment list --profile lab --host 7` before doing anything else"],
   });

@@ -8,8 +8,8 @@ This is the supported QUX and RUX SOC read surface with gated QUX/RUX single and
 Only `named` operations have an implemented, tested command leaf.
 The `implemented` disposition records tested internal OAuth exchanges with no command leaf;
 other operations remain planned, blocked or unreviewed until their own slices ship.
-The `api get <route>` raw-read leaf reads any path under the profile's version root except the blocked credential and OAuth token routes and everything below them, on both deployments and in any letter case or encoding. A path with empty, dot or double-encoded segments, an encoded slash or a control character is refused before any request. `api get --operation` serves the catalogued GET operations marked `raw` below.
-The `api post`, `api put`, `api patch` and `api delete` passthrough leaves send writes to any API path under the profile's version root, except blocked credential and OAuth token routes, without a write scope; `VECTRA_AXI_READ_ONLY=1` refuses them.
+The `api get <route>` raw-read leaf reads any path under the profile's version root except the OAuth token route and everything below it, on both deployments and in any letter case, encoding or segment suffix. The blocked routes that return vendor secrets are refused the same way unless the profile sets `showSecrets: true`. A path with empty, dot or double-encoded segments, an encoded slash or a control character is refused before any request. `api get --operation` serves the catalogued GET operations marked `raw` below.
+The `api post`, `api put`, `api patch` and `api delete` passthrough leaves send writes to any API path under the profile's version root under the same route rules, without an operations list. `VECTRA_AXI_READ_ONLY=1` or `writes.allowWrites: false` refuses them.
 
 ## Counts
 
@@ -47,9 +47,9 @@ The `api post`, `api put`, `api patch` and `api delete` passthrough leaves send 
 | `rux.notification-destination.create` | notification destination create | WRITE-19 | rux 3.4 | none | named | named |
 | `rux.notification-destination.edit` | notification destination edit | WRITE-19 | rux 3.4 | none | named | named |
 | `rux.notification-destination.delete` | notification destination delete | WRITE-19 | rux 3.4 | none | named | named |
-| `qux.setting.syslog.show` | setting syslog set | READ-18 | qux 2.5 | none | named | raw |
+| `qux.setting.syslog.show` | api get | READ-18 | qux 2.5 | none | named | raw |
 | `qux.setting.syslog.set` | setting syslog set | WRITE-18 | qux 2.5 | none | named | named |
-| `qux.setting.kafka.show` | setting kafka set | READ-18 | qux 2.5 | none | named | raw |
+| `qux.setting.kafka.show` | api get | READ-18 | qux 2.5 | none | named | raw |
 | `qux.setting.kafka.set` | setting kafka set | WRITE-18 | qux 2.5 | none | named | named |
 | `qux.setting.internal-network.show` | setting internal-network show | READ-17 | qux 2.5 | none | named | raw |
 | `qux.setting.internal-network.set` | setting internal-network set | WRITE-17 | qux 2.5 | none | named | named |

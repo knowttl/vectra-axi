@@ -4,6 +4,7 @@ import { z } from "zod";
 import { NOTE_TRUNCATE_AT, noteOwnerId, type LeafResult, type NoteKind } from "./notes.js";
 import type { Session } from "./session.js";
 import type { MutationCoordinator, MutationDefinition } from "./writes.js";
+import { rejection } from "./writes.js";
 
 // WRITE-N (2a): desired-state note edit and note delete for one detection,
 // host or account through the WRITE-00 gate pipeline.
@@ -272,7 +273,7 @@ export async function runNoteEdit(
       id,
       noteId,
       operation: definition.operation,
-      error: `note edit for ${owner} was rejected with status ${result.status}`,
+      error: rejection(result, `note edit for ${owner} was`),
       audit: result.auditId,
       help: [`Read back \`${listCommand(session, flags, kind, id)}\` before doing anything else`],
     } };
@@ -378,7 +379,7 @@ export async function runNoteDelete(
       id,
       noteId,
       operation: definition.operation,
-      error: `note delete for ${owner} was rejected with status ${result.status}`,
+      error: rejection(result, `note delete for ${owner} was`),
       audit: result.auditId,
       help: [`Read back \`${listCommand(session, flags, kind, id)}\` before doing anything else`],
     } };

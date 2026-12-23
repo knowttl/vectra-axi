@@ -113,7 +113,7 @@ it.each(["detection", "host", "account"] as const)("previews then bulk-appends o
 });
 
 it.each([
-  ["without opt-in", { ...ruxProfile, writes: undefined }, undefined, ["--confirm", "2 targets: host 7, host 8"], "WRITES_DISABLED"],
+  ["with writes turned off", { ...ruxProfile, writes: { allowWrites: false } }, undefined, ["--confirm", "2 targets: host 7, host 8"], "WRITES_DISABLED"],
   ["forced read-only", ruxProfile, "1", ["--confirm", "2 targets: host 7, host 8"], "WRITES_DISABLED"],
   ["outside scope", { ...ruxProfile, writes: { allowWrites: true, operations: ["rux.host.note.add"] } }, undefined, ["--confirm", "2 targets: host 7, host 8"], "OPERATION_NOT_WRITABLE"],
   ["without confirmation", ruxProfile, undefined, [], "CONFIRM_REQUIRED"],
@@ -200,7 +200,7 @@ it.each(["detection", "host", "account"] as const)("previews then appends a RUX 
 });
 
 it.each([
-  ["without opt-in", { ...ruxProfile, writes: undefined }, undefined, ["--confirm", "detection 42"], "WRITES_DISABLED"],
+  ["with writes turned off", { ...ruxProfile, writes: { allowWrites: false } }, undefined, ["--confirm", "detection 42"], "WRITES_DISABLED"],
   ["forced read-only", ruxProfile, "1", ["--confirm", "detection 42"], "WRITES_DISABLED"],
   ["outside scope", { ...ruxProfile, writes: { allowWrites: true, operations: ["rux.host.note.add"] } }, undefined, ["--confirm", "detection 42"], "OPERATION_NOT_WRITABLE"],
   ["without confirmation", ruxProfile, undefined, [], "CONFIRM_REQUIRED"],
@@ -352,7 +352,8 @@ it("reports OUTCOME_UNKNOWN without replay when the send times out", async () =>
     .toEqual([expect.objectContaining({ id: auditId, httpStatus: 0, outcome: "OUTCOME_UNKNOWN" })]);
 });
 
-it("refuses writes without hand opt-in", async () => {
+it("refuses writes in a hosted run without a write setting", async () => {
+  vi.stubEnv("VECTRA_AXI_HOSTED", "1");
   const seen: { method: string; url: string; body?: string }[] = [];
   const profile = selected({ kind: "qux", origin: "https://fixture.invalid", apiVersion: "2.5",
     auth: "token", tokenEnv: "SENTINEL_TOKEN" });

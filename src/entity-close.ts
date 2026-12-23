@@ -3,6 +3,7 @@ import type { EntityKind } from "./entities.js";
 import { noteOwnerId, type LeafResult } from "./notes.js";
 import type { Session } from "./session.js";
 import type { MutationCoordinator, MutationDefinition } from "./writes.js";
+import { rejection } from "./writes.js";
 
 function invalidResponse(): never {
   throw new AxiError("Malformed entity close read: expected an entity detection_set and detection states",
@@ -87,5 +88,5 @@ export async function runEntityClose(
   if (result.kind === "success") return { failed: false, output: { ...output, audit: result.auditId } };
   if (result.kind === "noop") return { failed: false, output };
   return { failed: true, output: { ...output, audit: result.auditId,
-    error: result.kind === "failed" ? `Close for ${target} was rejected with status ${result.status}` : result.guidance } };
+    error: result.kind === "failed" ? rejection(result, `Close for ${target} was`) : result.guidance } };
 }

@@ -1,5 +1,5 @@
 import { encode } from "@toon-format/toon";
-import { loadConfig } from "./profiles.js";
+import { loadConfig, profileAccess, writePosture } from "./profiles.js";
 import { SecretRedactor } from "./redact.js";
 
 // Session-start ambient summary behind the vectra-axi-hook entry point.
@@ -8,11 +8,6 @@ import { SecretRedactor } from "./redact.js";
 // next-step hint. No session, transport, OAuth exchange or network call of
 // any kind; every failure collapses to a short line with exit code 0, so a
 // missing or broken config never fails loudly at session start.
-
-// The forced-read-only switch is owned by src/writes.ts (READ_ONLY_ENV);
-// it is mirrored here so this summary stays off the session and mutation
-// import graph. test/hook.test.ts pins the name and behavior together.
-const READ_ONLY_ENV_MIRROR = "VECTRA_AXI_READ_ONLY";
 
 export type HookOptions = {
   version: string;
@@ -47,16 +42,12 @@ function renderHookSummary({ version, env = process.env, configPath }: HookOptio
   if (names.length === 0) {
     return `${encode({ vectra: "not configured", help: [SETUP_HINT] })}\n`;
   }
-  const readOnly = env[READ_ONLY_ENV_MIRROR]?.toLowerCase();
-  if (readOnly !== undefined && !["1", "true", "0", "false"].includes(readOnly)) throw new Error("Invalid read-only boolean");
-  const forced = readOnly === "1" || readOnly === "true";
   return `${encode({
     vectra: "configured",
     version,
     profiles: names.map((name) => {
       const profile = loaded.config.profiles[name]!;
-      return { name, kind: profile.kind,
-        writes: !forced && profile.writes?.allowWrites === true ? profile.writes.operations.join(",") : "disabled" };
+      return { name, kind: profile.kind, writes: writePosture(profileAccess({ ...profile, source: "flag" }, env)) };
     }),
     help: [CONFIGURED_HINT],
   })}\n`;

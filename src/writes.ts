@@ -3,34 +3,45 @@ import { createHash, randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { AxiError } from "axi-sdk-js";
-import type { LoadedConfig, SelectedProfile } from "./profiles.js";
+import { envBoolean, profileAccess, READ_ONLY_ENV, type LoadedConfig, type SelectedProfile } from "./profiles.js";
 import type { SecretRedactor } from "./redact.js";
 import { configMoved, privateFiles, toolDirectory } from "./private-file.js";
-import { createMutationSender, mutationNotSent, mutationAccepted, mutationHttpStatus,
+import { createMutationSender, mutationNotSent, mutationAccepted, mutationHttpStatus, mutationRefusal,
   type MultipartFile, type MutationAuthorization, type MutationMethod, type MutationResponse, type RawTransport } from "./session.js";
 
 // WRITE-00 mutation coordinator shared by named mutation families. The gate
-// order follows az-axi's write gates as the reference: read-only default,
-// allowWrites plus a scope allowlist, dry run, --execute, --confirm,
+// order follows az-axi's write gates as the reference: forced read-only,
+// the profile's optional restrictions, dry run, --execute, --confirm,
 // --if-match, a durable write log and an approval hook.
 
 // Forced read-only beats every profile, mirroring AZ_AXI_READ_ONLY.
-export const READ_ONLY_ENV = "VECTRA_AXI_READ_ONLY";
+export { READ_ONLY_ENV } from "./profiles.js";
 export const WRITE_LOG_ENV = "VECTRA_AXI_WRITE_LOG";
 
 export function readOnlyForced(env: NodeJS.ProcessEnv = process.env): boolean {
-  const value = env[READ_ONLY_ENV]?.toLowerCase();
-  if (value === undefined || value === "0" || value === "false") return false;
-  if (value === "1" || value === "true") return true;
-  throw new AxiError("Invalid VECTRA_AXI_READ_ONLY boolean", "CONFIG_INVALID", ["Use 1, true, 0 or false"]);
+  return envBoolean(READ_ONLY_ENV, env);
 }
 
-export function refuseReadOnlyPassthrough(method: MutationMethod): void {
-  if (!readOnlyForced()) return;
-  throw new AxiError(`blocked: VECTRA_AXI_READ_ONLY refuses api ${method.toLowerCase()}`, "READ_ONLY", [
-    "No credential was used and no request was sent",
-    "Unset VECTRA_AXI_READ_ONLY or set it to 0 or false to send raw API writes",
-  ]);
+export function refuseReadOnlyPassthrough(method: MutationMethod, profile?: Pick<SelectedProfile, "writes" | "showSecrets" | "source">): void {
+  if (readOnlyForced()) {
+    throw new AxiError(`blocked: VECTRA_AXI_READ_ONLY refuses api ${method.toLowerCase()}`, "READ_ONLY", [
+      "No credential was used and no request was sent",
+      "Unset VECTRA_AXI_READ_ONLY or set it to 0 or false to send raw API writes",
+    ]);
+  }
+  if (profile && !profileAccess(profile).rawWrites) {
+    throw new AxiError(`blocked: writes.allowWrites is false and refuses api ${method.toLowerCase()}`, "WRITES_DISABLED", [
+      "No credential was used and no request was sent",
+      "Remove writes.allowWrites or set it to true in the profile to send raw API writes",
+    ]);
+  }
+}
+
+// Decided from one recorded fact: the request was never handed to the network.
+function notSent(error: unknown): unknown {
+  if (!(error instanceof AxiError)) return error;
+  const said = error.suggestions.some((hint) => /not sent|no request was sent/i.test(hint));
+  return said ? error : new AxiError(error.message, error.code, [...error.suggestions, "The write was not sent and nothing was changed"]);
 }
 
 export async function sendPassthroughWrite(args: {
@@ -42,14 +53,15 @@ export async function sendPassthroughWrite(args: {
   url: string;
   body?: string;
 }): Promise<MutationResponse> {
-  refuseReadOnlyPassthrough(args.method);
+  refuseReadOnlyPassthrough(args.method, args.profile);
   const sender = createMutationSender(args);
   const authorization = Object.freeze({ nonce: randomUUID(), method: args.method, url: args.url });
   authorizations.set(authorization, sender);
   try {
     return await sender.send(authorization, args.body === undefined ? {} : { body: args.body });
   } catch (error) {
-    if (mutationNotSent(error) || mutationHttpStatus(error) > 0) throw error;
+    if (mutationNotSent(error)) throw notSent(error);
+    if (mutationHttpStatus(error) > 0) throw error;
     throw new AxiError(`Vectra api ${args.method.toLowerCase()} outcome is unknown`, "OUTCOME_UNKNOWN", [
       "The request may or may not have been applied; read back the target before sending it again",
       ...(error instanceof AxiError ? error.suggestions : []),
@@ -68,6 +80,12 @@ export function resolveWriteLogPath(env: NodeJS.ProcessEnv = process.env): strin
 }
 
 export type MutationEffect = "write" | "disruptive";
+
+// The error line for a failed send: a 401 or 403 says the vendor refused it
+// and nothing changed, with its redacted reason. Other statuses keep the label.
+export function rejection(result: { status: number; refusal?: string }, label: string): string {
+  return result.refusal ?? `${label} rejected with status ${result.status}`;
+}
 
 // A named mutation bound by its domain caller. The operation must fall
 // inside the profile's configured scope. Exact target confirmation is required
@@ -111,18 +129,18 @@ export type MutationResult =
   | { kind: "dry-run"; preview: MutationPreview }
   | { kind: "noop"; preview: MutationPreview }
   | { kind: "success"; preview: MutationPreview; auditId: string; status: number; response: unknown }
-  | { kind: "failed"; preview: MutationPreview; auditId: string; status: number }
+  | { kind: "failed"; preview: MutationPreview; auditId: string; status: number; refusal?: string }
   | { kind: "unknown"; preview: MutationPreview; auditId: string; httpStatus: number; guidance: string };
 
 // The immutable original scope: copied from the configured profile when the
-// coordinator is created. Read flags, environment profile overrides and
-// later raw-read access never widen it because nothing after creation feeds it.
+// coordinator is created. Read flags and later raw-read access never widen it
+// because nothing after creation feeds it. Absent operations allow every one.
 export type WriteScope = Readonly<{
   name: string;
   origin: string;
   apiVersion: string;
   allowWrites: boolean;
-  operations: readonly string[];
+  operations?: readonly string[];
 }>;
 
 export type MutationCoordinator = {
@@ -179,46 +197,37 @@ export function createMutationCoordinator(args: {
   const { profile, configPath, redactor, transport } = args;
   const clock = args.clock ?? Date.now;
   const auditPath = args.auditPath ?? resolveWriteLogPath();
+  const access = profileAccess(profile);
   const scope: WriteScope = Object.freeze({
     name: profile.name,
     origin: profile.origin,
     apiVersion: profile.apiVersion,
-    allowWrites: profile.writes?.allowWrites === true,
-    operations: Object.freeze([...(profile.writes?.operations ?? [])]),
+    allowWrites: access.writes,
+    ...(access.operations ? { operations: access.operations } : {}),
   });
   const exposedScope = Object.freeze({ ...scope });
+  const closedReason: [string, string] = access.hosted && profile.source === "env-profile"
+    ? ["a hosted run refuses writes from an environment profile", "Hosted writes need a profile file with writes.allowWrites true and writes.operations"]
+    : profile.writes?.allowWrites === false ? ["writes.allowWrites is false", "Remove writes.allowWrites or set it to true in the profile to allow writes"]
+    : access.operations?.length === 0 && profile.writes?.operations ? ["writes.operations is empty", "Add the operation to writes.operations, or remove the list to allow every write"]
+    : ["a hosted run needs writes.allowWrites true and writes.operations", "Set writes.allowWrites true and list the operation in writes.operations"];
   const sender = createMutationSender({ profile, configPath, redactor, transport });
 
   function enforceWriteGates(definition: MutationDefinition): void {
-    // Gate 1: forced read-only overrides every profile.
-    // Gate 2: the profile must opt in through hand-edited configuration.
-    if (readOnlyForced() || !scope.allowWrites) {
-      throw new AxiError(
-        `blocked: writes are disabled for profile '${scope.name}' (${definition.method} ${definition.operation})`,
-        "WRITES_DISABLED",
-        [
-          "Writes are disabled for this profile",
-          "Match enablement, ruleset and assignment writes require hand-edited opt-in; enablement changes cause a reboot and enabling requires a valid Match licence",
-          "RUX `notification destination create`/`edit`/`delete` requires a hand-edited writes scope; high risk: event data egress",
-          "QUX `setting internal-network set` also requires a hand-edited writes scope; high risk: changes what is monitored or dropped",
-          "QUX `setting syslog set` and `setting kafka set` require a hand-edited writes scope; disruptive: redirect detection export (data egress)",
-          "Gated `tag set` replaces, bulk `tag bulk-set`/`tag bulk-delete` changes, `note add`/RUX `note bulk-add` appends, `note edit`/`note delete` changes, `assignment set`/`assignment resolve` changes, `assignment outcome create`/`edit`/`delete` changes, `detection close`/`detection open`/`detection fixed set` changes, `detection triage set`/`detection triage clear` changes, `group create`/`edit`/`delete` changes, `group member add`/`remove`/`set` changes, `triage rule create`/`triage rule edit`/`triage rule delete` changes, `proxy create`/`edit`/(RUX) `delete` changes, `threat-feed create`/`edit`/`delete` and `threat-feed file set`/`delete` changes, `host key-asset set` changes and `host close`/`account close` need a hand-edited writes scope on this profile",
-        ],
-      );
-    }
-    // Gate 3: the operation must fall inside the profile's own configured scope.
-    if (!scope.operations.includes(definition.operation)) {
+    const refuse = (reason: string, hint: string): never => {
+      throw new AxiError(`blocked: ${reason} for profile '${scope.name}' (${definition.method} ${definition.operation})`,
+        "WRITES_DISABLED", ["No credential was used and no request was sent", hint]);
+    };
+    // Gate 1: forced read-only overrides every profile, then the profile's own restrictions.
+    if (access.forcedReadOnly || readOnlyForced()) refuse("VECTRA_AXI_READ_ONLY refuses writes", "Unset VECTRA_AXI_READ_ONLY or set it to 0 or false to allow writes");
+    if (!scope.allowWrites) refuse(...closedReason);
+    // Gate 2: an operations list keeps exactly its operations.
+    if (scope.operations && !scope.operations.includes(definition.operation)) {
       throw new AxiError(
         `blocked: operation '${definition.operation}' is outside the write scope of profile '${scope.name}' (${definition.method} request)`,
         "OPERATION_NOT_WRITABLE",
-        [
-          "Writes are limited to this profile's configured operations",
-          "Implemented Match writes: `match enablement set`, `match ruleset upload`/`delete`, `match assignment set`/`delete`; enablement changes cause a reboot",
-          "RUX `notification destination create`/`edit`/`delete` is implemented; high risk: event data egress",
-          "QUX `setting internal-network set` is implemented; high risk: changes what is monitored or dropped",
-          "QUX `setting syslog set` and `setting kafka set` are implemented; disruptive: redirect detection export (data egress)",
-          "Only implemented operations can run: `tag set` replaces, bulk `tag bulk-set`/`tag bulk-delete` changes, `note add`/RUX `note bulk-add` appends, `note edit`/`note delete` changes, `assignment set`/`assignment resolve` changes, `assignment outcome create`/`edit`/`delete` changes, `detection close`/`detection open`/`detection fixed set` changes, `detection triage set`/`detection triage clear` changes, `group create`/`edit`/`delete` changes, `group member add`/`remove`/`set` changes, `triage rule create`/`triage rule edit`/`triage rule delete` changes, `proxy create`/`edit`/(RUX) `delete` changes, `threat-feed create`/`edit`/`delete` and `threat-feed file set`/`delete` changes, `host key-asset set` changes and `host close`/`account close`",
-        ],
+        ["No credential was used and no request was sent",
+          `Add "${definition.operation}" to writes.operations, or remove the list to allow every write the API credential may make`],
       );
     }
   }
@@ -402,7 +411,7 @@ export function createMutationCoordinator(args: {
     } catch (error) {
       if (mutationNotSent(error)) {
         recordAudit({ ...meta, kind: "outcome", httpStatus: 0, outcome: "NOT_SENT" });
-        throw error;
+        throw notSent(error);
       }
       const httpStatus = mutationHttpStatus(error);
       // A response means the server decided: accepted bodies report SUCCESS,
@@ -420,7 +429,8 @@ export function createMutationCoordinator(args: {
       }
       if (httpStatus > 0) {
         recordAudit({ ...meta, kind: "outcome", httpStatus, outcome: "FAILED" });
-        return { kind: "failed", preview: seen, auditId: id, status: httpStatus };
+        const refusal = mutationRefusal(error);
+        return { kind: "failed", preview: seen, auditId: id, status: httpStatus, ...(refusal ? { refusal } : {}) };
       }
       recordAudit({ ...meta, kind: "outcome", httpStatus: 0, outcome: "OUTCOME_UNKNOWN" });
       return {

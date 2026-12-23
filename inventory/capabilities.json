@@ -853,7 +853,7 @@
     },
     {
       "id": "qux.setting.syslog.show",
-      "command": "setting syslog set",
+      "command": "api get",
       "slice": "READ-18",
       "deployment": "qux",
       "apiVersion": "2.5",
@@ -874,7 +874,7 @@
         }
       ],
       "disposition": "named",
-      "rationale": "Reviewed settings read supporting full-document write preview; available via api get.",
+      "rationale": "Reviewed settings read supporting full-document write preview; available via api get. Listed under api get because only that leaf reads it on its own, while setting syslog set reads it for its preview and is a write.",
       "fixtureCases": [
         "success",
         "malformed-response",
@@ -919,7 +919,7 @@
     },
     {
       "id": "qux.setting.kafka.show",
-      "command": "setting kafka set",
+      "command": "api get",
       "slice": "READ-18",
       "deployment": "qux",
       "apiVersion": "2.5",
@@ -940,7 +940,7 @@
         }
       ],
       "disposition": "named",
-      "rationale": "Reviewed settings read supporting full-document write preview; available via api get.",
+      "rationale": "Reviewed settings read supporting full-document write preview; available via api get. Listed under api get because only that leaf reads it on its own, while setting kafka set reads it for its preview and is a write.",
       "fixtureCases": [
         "success",
         "malformed-response",
@@ -6868,7 +6868,7 @@
       "deployment": "qux",
       "apiVersion": "2.5",
       "minimumRelease": null,
-      "constraints": "GET can return credentials and must never be authorized as an ordinary read.",
+      "constraints": "GET returns vendor credentials and is never authorized as an ordinary named read.",
       "method": "GET",
       "path": "/api/v2.5/sensor_token",
       "effect": "credential-export",
@@ -6884,7 +6884,7 @@
         }
       ],
       "disposition": "blocked",
-      "rationale": "Credential export is outside the reviewed read surface and blocked from future raw-read access.",
+      "rationale": "Returns a vendor secret: api get <path> refuses it while secrets are hidden and sends it only when the profile sets showSecrets true, or VECTRA_AXI_SHOW_SECRETS=true for an environment profile. --operation never serves it.",
       "fixtureCases": [
         "refused-before-http",
         "no-secret-output"
@@ -6897,7 +6897,7 @@
       "deployment": "qux",
       "apiVersion": "2.5",
       "minimumRelease": null,
-      "constraints": "GET can return credentials and must never be authorized as an ordinary read.",
+      "constraints": "GET returns vendor credentials and is never authorized as an ordinary named read.",
       "method": "GET",
       "path": "/api/v2.5/settings/aws_connectors",
       "effect": "credential-export",
@@ -6913,7 +6913,7 @@
         }
       ],
       "disposition": "blocked",
-      "rationale": "Credential export is outside the reviewed read surface and blocked from future raw-read access.",
+      "rationale": "Returns a vendor secret: api get <path> refuses it while secrets are hidden and sends it only when the profile sets showSecrets true, or VECTRA_AXI_SHOW_SECRETS=true for an environment profile. --operation never serves it.",
       "fixtureCases": [
         "refused-before-http",
         "no-secret-output"

@@ -45,7 +45,7 @@ The inventory records evidence; the [strict executable catalogue](../src/catalog
 |---|---|
 | `planned` | Accepted future scope, with no runtime support yet. |
 | `unreviewed` | Family discovered, but exact operations and security semantics still need review. |
-| `blocked` | Deliberately refused, including credential exports even when they use GET. |
+| `blocked` | Deliberately refused as a named operation, including credential exports even when they use GET. |
 | `named` | Implemented and tested named operation. |
 | `implemented` | Implemented and tested internal auth exchange with a `null` command; does not enable a command leaf or raw access. |
 | `reviewed-raw` | Future explicitly approved raw-read operation through the same policy. |
@@ -55,7 +55,8 @@ The inventory records evidence; the [strict executable catalogue](../src/catalog
 The [capability records](../inventory/capabilities.json) own each operation's delivery state; see [the command reference](commands.md) for shipped commands.
 The generated [coverage record](coverage.md) reports raw availability separately in its `Raw` column; enabling raw access to a `named` operation does not change its inventory disposition to `reviewed-raw`.
 Neither an upstream GET nor a downloaded schema enables an endpoint.
-The QUX sensor registration token and AWS connector credential reads are `blocked` and cannot be exposed through raw-read access.
+The QUX sensor registration token and AWS connector credential reads are `blocked` as named reads.
+Raw `api get <path>` refuses them while secrets are hidden and sends them only when the profile sets `showSecrets: true`.
 OAuth exchanges are separate effects; a token POST does not authorize business POSTs.
 Unknown routes remain outside the catalogue; see [the permission reference](permissions.md) for the session's shipped authorization policy.
 

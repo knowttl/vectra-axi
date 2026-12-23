@@ -3,6 +3,7 @@ import type { LeafResult } from "./notes.js";
 import type { Session } from "./session.js";
 import { bulkTargetLabel, MAX_BULK_TAG_TARGETS } from "./tags-bulk.js";
 import type { MutationCoordinator, MutationDefinition } from "./writes.js";
+import { rejection } from "./writes.js";
 
 export async function runDetectionTriage(
   session: Session,
@@ -69,7 +70,7 @@ export async function runDetectionTriage(
   if (result.kind === "noop") return { failed: false, output: { ...common, state: "already in desired state (no-op)" } };
   return { failed: true, output: {
     ...common, audit: result.auditId,
-    error: result.kind === "failed" ? `Detection triage ${action} rejected with status ${result.status}` : result.guidance,
+    error: result.kind === "failed" ? rejection(result, `Detection triage ${action}`) : result.guidance,
     help: ["Read back every target with `vectra-axi detection show --profile <name> --id <id>` before doing anything else; never replay an unknown outcome"],
   } };
 }

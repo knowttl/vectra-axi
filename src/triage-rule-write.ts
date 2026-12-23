@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { LeafResult } from "./notes.js";
 import type { Session } from "./session.js";
 import type { MutationCoordinator, MutationDefinition } from "./writes.js";
+import { rejection } from "./writes.js";
 
 const conditionValue = z.strictObject({
   value: z.union([z.string(), z.number()]), label: z.string(),
@@ -90,7 +91,7 @@ export async function runTriageRuleWrite(
   if (result.kind === "noop") return { failed: false, output: { ...common, state: "no-op" } };
   return { failed: true, output: {
     ...common, audit: result.auditId,
-    error: result.kind === "failed" ? `Triage rule ${action} rejected with status ${result.status}` : result.guidance,
+    error: result.kind === "failed" ? rejection(result, `Triage rule ${action}`) : result.guidance,
     help: ["Read back with `vectra-axi triage rule list` or `vectra-axi triage rule show --id <id>` before doing anything else; never replay an unknown outcome"],
   } };
 }

@@ -4,6 +4,7 @@ import { collect } from "./collections.js";
 import type { LeafResult } from "./notes.js";
 import type { Session } from "./session.js";
 import type { MutationCoordinator, MutationDefinition } from "./writes.js";
+import { rejection } from "./writes.js";
 
 // WRITE-03: desired-state host/account assignment set through the WRITE-00
 // gate pipeline. The upstream contract (VAT create_account_assignment,
@@ -362,7 +363,7 @@ export async function runAssignmentSet(
       type: kind,
       id,
       operation: definition.operation,
-      error: `assignment for ${target} was rejected with status ${result.status}`,
+      error: rejection(result, `assignment for ${target} was`),
       audit: result.auditId,
       help: [`Read back \`${listCommand(session, flags, kind, id)}\` before doing anything else`],
     } };

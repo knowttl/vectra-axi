@@ -4,6 +4,7 @@ import { collect } from "./collections.js";
 import type { LeafResult } from "./groups.js";
 import type { Session } from "./session.js";
 import type { MutationCoordinator, MutationDefinition } from "./writes.js";
+import { rejection } from "./writes.js";
 
 type Member = string | number;
 type Action = "add" | "remove" | "set";
@@ -110,7 +111,7 @@ export async function runGroupWrite(
   if (result.kind === "noop") return { failed: false, output: { ...common, state: "already in desired state (no-op)" } };
   if (result.kind === "success") return { failed: false, output: { ...common, state: "success", audit: result.auditId } };
   return { failed: true, output: { ...common, audit: result.auditId,
-    error: result.kind === "failed" ? `Group ${action} rejected with status ${result.status}` : result.guidance,
+    error: result.kind === "failed" ? rejection(result, `Group ${action}`) : result.guidance,
     help: [`Read back with \`vectra-axi group ${action === "create" ? "list" : `show --id ${id}`} --profile ${session.profile.name}\` before doing anything else; never replay an unknown outcome`],
   } };
 }
@@ -237,7 +238,7 @@ export async function runGroupMemberWrite(
   if (result.kind === "noop") return { failed: false, output: { ...common, state: "already in desired state (no-op)" } };
   if (result.kind === "success") return { failed: false, output: { ...common, members: desired, audit: result.auditId } };
   return { failed: true, output: { ...common, audit: result.auditId,
-    error: result.kind === "failed" ? `Group membership change rejected with status ${result.status}` : result.guidance,
+    error: result.kind === "failed" ? rejection(result, `Group membership change`) : result.guidance,
     help: [`Read back with \`vectra-axi group member list --profile ${session.profile.name} --id ${id}\` before doing anything else; never replay an unknown outcome`],
   } };
 }

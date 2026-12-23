@@ -41,7 +41,8 @@ export function oauthCredentials(
     cached = undefined;
     const secret = resolveSecret(profile, redactor);
     const authorization = `Basic ${Buffer.from(`${clientId}:${secret}`, "utf8").toString("base64")}`;
-    redactor.add(authorization.slice("Basic ".length));
+    redactor.addCredential(authorization.slice("Basic ".length));
+    redactor.addCredential(`${clientId}:${secret}`);
     const tls = tlsOptions(profile, configPath);
     const exchange = async (grant: Parameters<TokenTransport>[0]["body"]) => {
       const started = Date.now();
@@ -61,7 +62,7 @@ export function oauthCredentials(
       }
       const body = response.body && typeof response.body === "object" ? response.body as Record<string, unknown> : {};
       for (const key of ["access_token", "refresh_token"] as const) {
-        if (typeof body[key] === "string") redactor.add(body[key]);
+        if (typeof body[key] === "string") redactor.addCredential(body[key]);
       }
       signal?.throwIfAborted();
       return { response, body, started };

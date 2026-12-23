@@ -27,7 +27,7 @@ No design validation or automated test connects to a real Vectra instance.
 | Launch behavior | Read-only first, including when the upstream credential has write permissions. |
 | Shared code | Reuse the existing SDK and conventions now; extract new common behavior only when real callers justify it. |
 | Deployment | QUX/on-prem first; RUX/cloud adapter later, with explicit profile selection. |
-| Writes | Later named operations, hand-enabled profiles, previews, execution/confirmation gates and audit records. |
+| Writes | Named operations that follow the credential's role and optional profile restrictions, previews, execution/confirmation gates and audit records. |
 
 TypeScript is a contextual maintenance choice rather than a claim that Python is less capable.
 VAT offers substantial Python endpoint coverage and upstream protocol maintenance.
@@ -121,7 +121,7 @@ Coverage dispositions are defined in [inventory.md](inventory.md#dispositions-an
 
 ## Profiles and authentication
 
-A profile contains deployment kind, exact HTTPS origin, API version string, known appliance release when available, authentication mode, secret references, optional private CA bundle and a separately hand-edited write policy.
+A profile contains deployment kind, exact HTTPS origin, API version string, known appliance release when available, authentication mode, secret references, optional private CA bundle, optional write restrictions and an optional `showSecrets` switch.
 Token mode uses a `token` SecretRef; OAuth mode requires client ID and a `clientSecret` SecretRef.
 Secrets resolve from an environment name or a private absolute file, defaulting to the corresponding `VECTRA_AXI_*` environment reference.
 The deprecated `tokenEnv` and `secretEnv` keys, including unversioned legacy config envelopes, remain accepted through the `0.1.x` minor line and retire in `0.2.0`; patch releases do not end this compatibility window.
@@ -209,21 +209,21 @@ Do not automatically replay ambiguous mutations.
 
 See [the command reference](commands.md) for the shipped operation surface.
 Raw reads (`api get <route>`) reach any path under the version root, as the raw writes do, so the credential's Vectra role decides what an agent can read.
-They use the same session credential seam and cannot reach the blocked credential-export or token routes.
+They use the same session credential seam and cannot reach the token routes, or the credential-export routes while secrets are hidden.
 `api get --operation <id>` keeps the catalogued operation, query and field policy.
 The [raw API write passthrough](writes.md#raw-api-writes) uses the same mutation sender and credential seam as named writes.
 The coordinator gates below apply to named write commands.
 
 WRITE-00 implements the coordinator in `src/writes.ts`; WRITE-01 binds desired-state tag replaces in `src/tags.ts`, WRITE-02 binds action-shaped note appends in `src/note-add.ts`, WRITE-14 binds RUX bulk note appends in `src/note-bulk.ts`, WRITE-03 binds desired-state assignment changes in `src/assignment-set.ts`, WRITE-N (2a) binds desired-state note edits/deletes in `src/note-edit.ts`, WRITE-05 binds bulk tag set/delete fan-out in `src/tags-bulk.ts`, WRITE-06 binds explicit detection close/open in `src/detection-state.ts`, WRITE-13 binds legacy detection fixed set in the same module, WRITE-07 binds disruptive assignment resolution in `src/assignment-resolve.ts`, WRITE-08 binds desired-state host key-asset in `src/host-key-asset.ts`, WRITE-09 binds explicit per-detection triage set/clear in `src/detection-triage.ts`, WRITE-10 binds custom assignment outcome create/edit/delete in `src/assignment-outcome-write.ts` and triage rule create/edit/delete in `src/triage-rule-write.ts`, WRITE-11 binds group member add/remove/set and WRITE-12 binds group create/edit/delete in `src/group-write.ts`, WRITE-ENTITY-CLOSE binds disruptive host/account closes in `src/entity-close.ts`, READ-15/WRITE-15 bind proxy reads and user-defined proxy create/edit/(RUX) delete in `src/proxies.ts`, WRITE-16 binds threat-feed list/show/create/edit/delete and file set/delete in `src/threat-feeds.ts`, READ-17/WRITE-17 bind setting show and internal-network set and READ-18/WRITE-18 bind syslog/kafka export show/set in `src/settings.ts`, READ-19/WRITE-19 bind RUX notification destination list/show and create/edit/delete in `src/notifications.ts`, and WRITE-20 binds Match enablement/ruleset/assignment reads and enablement set, ruleset upload/delete and assignment set/delete in `src/match.ts` to it.
 See [the write reference](writes.md) for shipped write behavior and [the implementation plan](implementation-plan.md#phase-4-add-writes-as-a-new-capability-one-family-at-a-time) for selected and future write slices.
-The coordinator keeps its original policy private and exposes a frozen scope snapshot, including the operation allowlist.
+The coordinator keeps its original policy private and exposes a frozen scope snapshot, including any operations list.
 The sender independently consumes a single-use authorization bound to that sender, method and URL.
 The named write coordinator and `sendPassthroughWrite` issue their own authorizations.
 
 The coordinator enforces this order:
 
 1. Validate the named operation and exact target.
-2. Apply forced read-only, hand-enabled profile, immutable configured origin and allowed-operation scope.
+2. Apply forced read-only, the profile's optional write restrictions (closed defaults in a hosted run), the immutable configured origin and any operations list.
 3. Read state and produce a local desired-state/action preview containing redacted serialized current state and proposed payload.
 4. Require `--execute`; `--dry-run` is mutually exclusive with execution.
 5. Require exact target confirmation for disruptive operations or definitions with `requiresConfirmation: true`, and apply the approval hook when supplied; future named mutation skills must require human approval of the reviewed action.
