@@ -229,8 +229,8 @@ function assertDestination(profile: SelectedProfile, record: CapabilityOperation
 }
 
 function pathRefused(): never {
-  throw new AxiError("Refusing an API path with empty, dot, encoded or control segments", "DESTINATION_DENIED", [
-    "Pass the path once-encoded without //, . or .. segments, encoded slashes or control characters; no credential was sent",
+  throw new AxiError("Refusing an API path with empty, dot, encoded, semicolon or control segments", "DESTINATION_DENIED", [
+    "Pass the path once-encoded without //, . or .. segments, semicolons, encoded slashes or control characters; no credential was sent",
   ]);
 }
 
@@ -251,7 +251,7 @@ function canonicalSegment(segment: string): string {
   } catch {
     pathRefused();
   }
-  if (!decoded || decoded === "." || decoded === ".." || /[/\\\x00-\x1f\x7f]|%[0-9a-f]{2}/i.test(decoded)) pathRefused();
+  if (!decoded || decoded === "." || decoded === ".." || /[/\\;\x00-\x1f\x7f]|%[0-9a-f]{2}/i.test(decoded)) pathRefused();
   return decoded.toLowerCase();
 }
 
@@ -299,7 +299,7 @@ export function exportSettingsRoute(pathname: string): boolean {
 export function assertRawDestination(
   profile: Pick<SelectedProfile, "kind" | "origin" | "apiVersion">, url: URL, surface: string,
 ): void {
-  if (url.protocol !== "https:" || url.origin !== profile.origin
+  if (url.protocol !== "https:" || url.origin !== profile.origin || url.username || url.password
     || !canonicalApiPath(url.pathname).startsWith(versionPrefix(profile).toLowerCase())) {
     throw new AxiError(`Refusing API path outside ${versionPrefix(profile)}`, "DESTINATION_DENIED", [
       `${surface} stay under ${profile.origin}${versionPrefix(profile)}; no credential was sent`,

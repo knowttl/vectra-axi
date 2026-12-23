@@ -120,6 +120,7 @@ it.each([
   ["/api/v2.5/detections?state=active", "VALIDATION_ERROR"],
   ["/api/v2.5//detections", "VALIDATION_ERROR"],
   ["/api/v2.5/sensor_token", "OPERATION_BLOCKED"],
+  ["/api/v2.5/sensor_token;v=1", "DESTINATION_DENIED"],
   ["/api/v2.5/sensor%5Ftoken", "OPERATION_BLOCKED"],
   ["/api/v2.5/settings/aws%5Fconnectors", "OPERATION_BLOCKED"],
   ["/api/v2.5/oauth2/token", "OPERATION_BLOCKED"],

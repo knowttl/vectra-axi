@@ -166,6 +166,13 @@ it.each([
   ["lab", "/api/v2.5/sensor_token/history", "OPERATION_BLOCKED"],
   ["lab", "/api/v2.5/%2573ensor_token", "DESTINATION_DENIED"],
   ["lab", "/api/v2.5/settings%2faws_connectors", "VALIDATION_ERROR"],
+  ["lab", "/api/v2.5/sensor_token;v=1", "DESTINATION_DENIED"],
+  ["lab", "/api/v2.5/sensor_token;", "DESTINATION_DENIED"],
+  ["lab", "/api/v2.5/sensor_token%3bv=1", "DESTINATION_DENIED"],
+  ["lab", "/api/v2.5/settings;x=1/aws_connectors", "DESTINATION_DENIED"],
+  ["lab", "/api/v2.5/oauth2/token;x=1", "DESTINATION_DENIED"],
+  ["lab", "/api/v2.5/settings/syslog_config;v=1", "DESTINATION_DENIED"],
+  ["cloud", "sensor_token;v=1", "DESTINATION_DENIED"],
   ["cloud", "sensor_token", "OPERATION_BLOCKED"],
   ["cloud", "settings/aws_connectors", "OPERATION_BLOCKED"],
   ["cloud", "Settings/AWS_Connectors/9", "OPERATION_BLOCKED"],
@@ -184,6 +191,9 @@ it.each([
   ["/api/v2.5/%2573ensor_token", "DESTINATION_DENIED"],
   ["../sensor_token", "DESTINATION_DENIED"],
   ["/api/v2.5//syslog_config", "DESTINATION_DENIED"],
+  ["/api/v2.5/sensor_token;v=1", "DESTINATION_DENIED"],
+  ["https://fixture.invalid/api/v2.5/settings/syslog_config;v=1", "DESTINATION_DENIED"],
+  ["https://user:pass@fixture.invalid/api/v2.5/detections/", "DESTINATION_DENIED"],
 ])("refuses a redirect spelled %s without forwarding the credential", async (location, code) => {
   const { calls, transport } = fake({ status: 302, bodyText: "", location },
     { status: 200, bodyText: JSON.stringify({ token: "vendor-sensor-token" }) });
@@ -219,7 +229,7 @@ it("redacts vendor credential field names and keeps ordinary fields", async () =
     signing_key: "vendor-signing", bearer: "vendor-bearer", jwt: "vendor-jwt", client_cert: "vendor-cert",
     pem: "vendor-pem", notes: "-----BEGIN CERTIFICATE-----\nvendor\n-----END CERTIFICATE-----",
     oauth: { client_id: "vendor-client", client_secret: "vendor-secret" },
-    owner: { client_id: "ordinary-client", name: "team" },
+    owner: { client_id: "ordinary-client", name: "team", token_count: 5, tokens_shown: true },
     cert_expiry: "2027-01-01",
   };
   const { transport } = fake({ status: 200, bodyText: JSON.stringify(body) });
@@ -230,7 +240,7 @@ it("redacts vendor credential field names and keeps ordinary fields", async () =
     signing_key: "***redacted***", bearer: "***redacted***", jwt: "***redacted***", client_cert: "***redacted***",
     pem: "***redacted***", notes: "***redacted***",
     oauth: { client_id: "***redacted***", client_secret: "***redacted***" },
-    owner: { client_id: "ordinary-client", name: "team" },
+    owner: { client_id: "ordinary-client", name: "team", token_count: 5, tokens_shown: true },
     cert_expiry: "2027-01-01",
   });
 });
