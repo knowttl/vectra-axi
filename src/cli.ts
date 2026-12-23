@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { AxiError, exitCodeForError, installSessionStartHooks, runAxiCli } from "axi-sdk-js";
+import { AxiError, exitCodeForError, runAxiCli } from "axi-sdk-js";
 import { encode } from "@toon-format/toon";
 import { rawFields, rawLimit, rawOperation, rawPathParams, rawQuery,
   rawRoute, runApiGet, type LeafResult as ApiLeafResult } from "./api-get.js";
@@ -24,6 +24,7 @@ import { detectionEventFlags, runDetectionEventList, type LeafResult as Detectio
 import { entityScoringFlags, runEntityScoringList, type LeafResult as EntityScoringLeafResult } from "./entity-scoring.js";
 import { listFields, listLimit, listQuery, runDetectionHome, runDetectionList, runDetectionShow, showFields, showId, type LeafResult } from "./detections.js";
 import { doctorTargets, runDoctor } from "./doctor.js";
+import { installHooksWithoutCodexConfig, userHookTargets } from "./hook-install.js";
 import { stableHookTarget } from "./hook-target.js";
 import { lockdownKind, runLockdownList, type LeafResult as LockdownLeafResult } from "./lockdown.js";
 import { entityKind, listFields as entityListFields, listLimit as entityListLimit, listQuery as entityListQuery,
@@ -667,14 +668,12 @@ export async function main(argv = process.argv.slice(2), transport: RawTransport
         "Run vectra-axi setup hooks again after reinstalling",
       ]);
     }
-    const failures: string[] = [];
-    installSessionStartHooks({
+    const failures = installHooksWithoutCodexConfig(userHookTargets(), {
       marker: "vectra-axi-hook",
       execPath: stableHookTarget(hookPath),
       binaryNames: ["vectra-axi-hook"],
       distEntrypoints: ["bin/vectra-axi-hook.js"],
-      onError: (message) => { failures.push(message); },
-    });
+    }, undefined, true);
     if (failures.length > 0) {
       throw new AxiError("Failed to install vectra-axi agent hooks", "HOOK_INSTALL_FAILED", failures);
     }

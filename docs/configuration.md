@@ -125,6 +125,8 @@ The hook prints a local summary of profile names, deployment kinds, write postur
 It makes no Vectra or OAuth request and succeeds with a short status when unconfigured.
 Ordinary commands do not install hooks or change configuration.
 To remove hooks, delete only the SessionStart entries marked `vectra-axi-hook` from `~/.claude/settings.json` and `~/.codex/hooks.json`, and delete the managed `~/.config/opencode/plugins/axi-vectra-axi-hook.js` plugin.
-Keep other integrations and Codex's shared hooks feature setting intact.
+Keep other integrations intact.
+Setup never reads, creates or changes `~/.codex/config.toml`.
+Codex 0.124.0 and later run hooks by default, so only someone who turned hooks off needs to act: set `hooks = true` under `[features]` in that file, or `codex_hooks = true` on Codex 0.124.0 to 0.128.0.
 There is no CLI uninstall command.
 
