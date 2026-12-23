@@ -25,7 +25,7 @@ function compositeDocumentLines(leaf: string): string[] | undefined {
     ];
   }
   if (leaf === "api get") {
-    return ["Network command; reads one QUX or RUX API path, or one catalogued GET operation, through the configured profile. The credential's role decides the answer."];
+    return ["Network command. Reads one QUX or RUX API path, or one catalogued GET operation, through the configured profile. The credential's role decides the answer."];
   }
   if (isApiWriteLeaf(leaf)) {
     return ["Network command; sends one raw request to a QUX or RUX API path through the configured profile with no write scope, preview, confirmation or journal; `VECTRA_AXI_READ_ONLY=1` refuses it."];
@@ -180,7 +180,7 @@ export function coverageDocument(): string {
     "Only `named` operations have an implemented, tested command leaf.",
     "The `implemented` disposition records tested internal OAuth exchanges with no command leaf;",
     "other operations remain planned, blocked or unreviewed until their own slices ship.",
-    "The `api get <route>` raw-read leaf reads any path under the profile's version root except the blocked credential and OAuth token routes; `api get --operation` serves the catalogued GET operations marked `raw` below.",
+    "The `api get <route>` raw-read leaf reads any path under the profile's version root except the blocked credential and OAuth token routes and everything below them, on both deployments and in any letter case or encoding. A path with empty, dot or double-encoded segments, an encoded slash or a control character is refused before any request. `api get --operation` serves the catalogued GET operations marked `raw` below.",
     "The `api post`, `api put`, `api patch` and `api delete` passthrough leaves send writes to any API path under the profile's version root, except blocked credential and OAuth token routes, without a write scope; `VECTRA_AXI_READ_ONLY=1` refuses them.",
     "",
     "## Counts",

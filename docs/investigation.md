@@ -55,7 +55,7 @@ vectra-axi detection event list --profile cloud --limit 20
 vectra-axi entity scoring list --profile cloud --type host --limit 20
 vectra-axi audit list --profile cloud --limit 20
 
-# Raw read of any API path; the credential's role decides the answer
+# Raw read of any API path. The credential's role decides the answer
 vectra-axi api get /api/v2.5/detections/42 --profile onprem
 # Catalogued raw read with paging, using an inventory operation ID
 vectra-axi api get --profile onprem --operation qux.detection.show --path id=42

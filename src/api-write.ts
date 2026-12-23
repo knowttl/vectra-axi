@@ -80,7 +80,7 @@ export function apiWriteRequest(leaf: ApiWriteLeaf, flags: ReadonlyMap<string, s
   };
 }
 
-export function apiUrl(profile: RouteProfile, path: string, rawQuery: string, surface: string, subtree = false): string {
+export function apiUrl(profile: RouteProfile, path: string, rawQuery: string, surface: string): string {
   const prefix = `/api/v${profile.apiVersion}/`;
   if (path.startsWith("/") && !path.startsWith(prefix)) {
     throw new AxiError(`Refusing API path outside ${prefix}`, "DESTINATION_DENIED", [
@@ -88,7 +88,7 @@ export function apiUrl(profile: RouteProfile, path: string, rawQuery: string, su
     ]);
   }
   const url = buildApiWriteUrl(profile, path, new URLSearchParams(rawQuery));
-  assertRawDestination(profile, url, surface, subtree);
+  assertRawDestination(profile, url, surface);
   return url.href;
 }
 

@@ -155,3 +155,91 @@ it.each([
   expect(output).toMatchObject({ code: "VALIDATION_ERROR", error });
   expect(calls).toEqual([]);
 });
+
+// Every spelling of a refused route reaches the same canonical form, on both
+// deployments and on every redirect hop.
+it.each([
+  ["lab", "/api/v2.5/SENSOR_TOKEN", "OPERATION_BLOCKED"],
+  ["lab", "/api/v2.5/Settings/AWS_Connectors", "OPERATION_BLOCKED"],
+  ["lab", "/api/v2.5/OAuth2/Token", "OPERATION_BLOCKED"],
+  ["lab", "/api/v2.5/%73ensor_token", "OPERATION_BLOCKED"],
+  ["lab", "/api/v2.5/sensor_token/history", "OPERATION_BLOCKED"],
+  ["lab", "/api/v2.5/%2573ensor_token", "DESTINATION_DENIED"],
+  ["lab", "/api/v2.5/settings%2faws_connectors", "VALIDATION_ERROR"],
+  ["cloud", "sensor_token", "OPERATION_BLOCKED"],
+  ["cloud", "settings/aws_connectors", "OPERATION_BLOCKED"],
+  ["cloud", "Settings/AWS_Connectors/9", "OPERATION_BLOCKED"],
+])("refuses the %s spelling %s before any credential or HTTP", async (profile, route, code) => {
+  const { calls, transport } = fake();
+  const output = await run(["api", "get", route, "--profile", profile], transport);
+  expect(output).toMatchObject({ code });
+  expect(calls).toEqual([]);
+});
+
+it.each([
+  ["/api/v2.5/SENSOR_TOKEN", "OPERATION_BLOCKED"],
+  ["//sensor_token", "DESTINATION_DENIED"],
+  ["/api/v2.5//sensor_token", "DESTINATION_DENIED"],
+  ["/api/v2.5/detections/../sensor_token", "DESTINATION_DENIED"],
+  ["/api/v2.5/%2573ensor_token", "DESTINATION_DENIED"],
+  ["../sensor_token", "DESTINATION_DENIED"],
+  ["/api/v2.5//syslog_config", "DESTINATION_DENIED"],
+])("refuses a redirect spelled %s without forwarding the credential", async (location, code) => {
+  const { calls, transport } = fake({ status: 302, bodyText: "", location },
+    { status: 200, bodyText: JSON.stringify({ token: "vendor-sensor-token" }) });
+  const output = await run(["api", "get", "detections", "--profile", "lab"], transport);
+  expect(calls).toHaveLength(1);
+  expect(output).toMatchObject({ code });
+  expect(JSON.stringify(output)).not.toContain("vendor-sensor-token");
+});
+
+it.each([
+  "settings/SYSLOG_CONFIG",
+  "/api/v2.5/settings/syslog_config/destinations",
+  "settings/Kafka_Config",
+])("applies the strict export-settings redaction to %s", async (route) => {
+  const body = { enabled: true, server: { host_url: "syslog.invalid", tls_ca: "vendor-ca", user_auth: "vendor-auth" }, port: 514 };
+  const { transport } = fake({ status: 200, bodyText: JSON.stringify(body) });
+  const output = await run(["api", "get", route, "--profile", "lab"], transport);
+  expect(output.result).toEqual({ enabled: true, server: { host_url: "***redacted***", tls_ca: "vendor-ca", user_auth: "***redacted***" },
+    port: 514 });
+});
+
+it("applies the strict export-settings redaction after a redirect to the settings route", async () => {
+  const { transport } = fake({ status: 302, bodyText: "", location: "/api/v2.5/Settings/Syslog_Config" },
+    { status: 200, bodyText: JSON.stringify({ name: "a", jaas_config: "vendor-jaas" }) });
+  const output = await run(["api", "get", "detections", "--profile", "lab"], transport);
+  expect(output.result).toEqual({ name: "a", jaas_config: "***redacted***" });
+});
+
+it("redacts vendor credential field names and keeps ordinary fields", async () => {
+  const body = {
+    id: 3, name: "connector", status: "active", host: "collector.invalid", port: 443, description: "ordinary text",
+    cookie: "vendor-cookie", webhook_url: "https://hooks.invalid/x", jaas: "vendor-jaas", hmac_key: "vendor-hmac",
+    signing_key: "vendor-signing", bearer: "vendor-bearer", jwt: "vendor-jwt", client_cert: "vendor-cert",
+    pem: "vendor-pem", notes: "-----BEGIN CERTIFICATE-----\nvendor\n-----END CERTIFICATE-----",
+    oauth: { client_id: "vendor-client", client_secret: "vendor-secret" },
+    owner: { client_id: "ordinary-client", name: "team" },
+    cert_expiry: "2027-01-01",
+  };
+  const { transport } = fake({ status: 200, bodyText: JSON.stringify(body) });
+  const output = await run(["api", "get", "connectors/future", "--profile", "lab"], transport);
+  expect(output.result).toEqual({
+    id: 3, name: "connector", status: "active", host: "collector.invalid", port: 443, description: "ordinary text",
+    cookie: "***redacted***", webhook_url: "***redacted***", jaas: "***redacted***", hmac_key: "***redacted***",
+    signing_key: "***redacted***", bearer: "***redacted***", jwt: "***redacted***", client_cert: "***redacted***",
+    pem: "***redacted***", notes: "***redacted***",
+    oauth: { client_id: "***redacted***", client_secret: "***redacted***" },
+    owner: { client_id: "ordinary-client", name: "team" },
+    cert_expiry: "2027-01-01",
+  });
+});
+
+it("redacts a short credential by field without damaging other output", async () => {
+  const body = { auth_token: "at", status: "status-ok", items: [{ state: "at rest" }],
+    config: { destination_params: { token: "at" } } };
+  const { transport } = fake({ status: 200, bodyText: JSON.stringify(body) });
+  const output = await run(["api", "get", "notifications/future", "--profile", "lab"], transport);
+  expect(output.result).toEqual({ auth_token: "***redacted***", status: "status-ok", items: [{ state: "at rest" }],
+    config: { destination_params: { token: "***redacted***" } } });
+});

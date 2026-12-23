@@ -3979,7 +3979,7 @@ QUX: checkpoint batch; --cursor/--from continuation, no --all; RUX: checkpoint b
 
 Read any API path under the profile's version root, or one catalogued GET operation by inventory ID
 
-Network command; reads one QUX or RUX API path, or one catalogued GET operation, through the configured profile. The credential's role decides the answer.
+Network command. Reads one QUX or RUX API path, or one catalogued GET operation, through the configured profile. The credential's role decides the answer.
 
 ```json
 {
@@ -3992,9 +3992,9 @@ Network command; reads one QUX or RUX API path, or one catalogued GET operation,
     "--config <path>": "Read an explicit config; default VECTRA_AXI_CONFIG or the platform config directory",
     "--operation <id>": "Catalogued operation ID to read instead of a <route>, for example qux.detection.list",
     "--path <pairs>": "With --operation: route template bindings as name=value pairs joined with &",
-    "--query <pairs>": "Query parameters as name=value pairs joined with &; with --operation only its recorded keys",
+    "--query <pairs>": "Query parameters as name=value pairs joined with &. With --operation, only its recorded keys",
     "--fields <list>": "With --operation: comma-separated projection over its recorded fields",
-    "--limit <rows>": "With --operation: row window for collection reads; default 100",
+    "--limit <rows>": "With --operation: row window for collection reads, default 100",
     "--cursor <cursor>": "With --operation: resume a capped collection read with its original operation and filters",
     "--full": "Show complete long text; default previews truncated values"
   },

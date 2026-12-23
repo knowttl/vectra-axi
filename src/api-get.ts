@@ -107,7 +107,7 @@ export function rawRoute(flags: ReadonlyMap<string, string | boolean>): RawRoute
 }
 
 async function runRouteGet(session: Session, route: RawRoute, full: boolean): Promise<LeafResult> {
-  const url = apiUrl(session.profile, route.path, route.rawQuery, "Raw API reads", true);
+  const url = apiUrl(session.profile, route.path, route.rawQuery, "Raw API reads");
   const { body } = await session.requestPath(url);
   const request = { method: "GET", url: echoedApiUrl(session.profile, { text: session.redactText }, route.path, route.rawQuery) };
   const result = truncateValue(body, full);

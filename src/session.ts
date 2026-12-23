@@ -228,33 +228,84 @@ function assertDestination(profile: SelectedProfile, record: CapabilityOperation
   }
 }
 
-function canonicalRoute(pathname: string): string {
-  const route = pathname.split("/").map((segment) => decodeURIComponent(segment)).join("/");
-  return route.length > 1 && route.endsWith("/") ? route.slice(0, -1) : route;
+function pathRefused(): never {
+  throw new AxiError("Refusing an API path with empty, dot, encoded or control segments", "DESTINATION_DENIED", [
+    "Pass the path once-encoded without //, . or .. segments, encoded slashes or control characters; no credential was sent",
+  ]);
 }
 
-function routeOperation(profile: Pick<SelectedProfile, "kind">, url: URL): CapabilityOperation | undefined {
-  const route = canonicalRoute(url.pathname);
-  return inventory.operations.find((operation) => operation.deployment === profile.kind
-    && canonicalRoute(operation.path) === route);
+// The one canonical form of a raw path. Every refusal, operation lookup and
+// redaction check compares this form, and the request keeps the caller's
+// spelling. A path that has no single canonical form is refused.
+export function canonicalApiPath(pathname: string): string {
+  if (!pathname.startsWith("/") || /[\x00-\x1f\x7f\\]/.test(pathname)) pathRefused();
+  const segments = pathname.split("/").slice(1);
+  if (segments.length > 1 && segments.at(-1) === "") segments.pop();
+  return `/${segments.map((segment) => canonicalSegment(segment)).join("/")}`;
+}
+
+function canonicalSegment(segment: string): string {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(segment);
+  } catch {
+    pathRefused();
+  }
+  if (!decoded || decoded === "." || decoded === ".." || /[/\\\x00-\x1f\x7f]|%[0-9a-f]{2}/i.test(decoded)) pathRefused();
+  return decoded.toLowerCase();
+}
+
+// A redirect target is checked as written, before URL resolution can fold
+// dot segments or empty segments into another route.
+export function assertRawLocation(location: string): void {
+  let rest = location.replace(/^[a-z][a-z0-9+.-]*:/i, "");
+  if (rest.startsWith("//")) rest = rest.replace(/^\/\/[^/?#]*/, "");
+  rest = rest.split(/[?#]/, 1)[0]!;
+  if (/[\x00-\x1f\x7f\\]/.test(rest)) pathRefused();
+  const segments = rest.split("/");
+  if (rest.startsWith("/")) segments.shift();
+  if (segments.length > 1 && segments.at(-1) === "") segments.pop();
+  if (rest !== "") for (const segment of segments) canonicalSegment(segment);
+}
+
+const versionRoot = (route: string): string => route.replace(/^\/api\/v[^/]+(?=\/|$)/, "");
+
+const SENSITIVE_ROUTES = [...new Set(inventory.operations
+  .filter((operation) => operation.disposition === "blocked" || operation.effect === "auth-exchange")
+  .map((operation) => versionRoot(canonicalApiPath(operation.path))))];
+const HARMLESS_ROUTES = inventory.operations
+  .filter((operation) => operation.disposition !== "blocked" && operation.effect !== "auth-exchange")
+  .map((operation) => versionRoot(canonicalApiPath(operation.path.replace(/\{[^}]+\}/g, "x"))));
+const EXPORT_SETTINGS_ROUTES = ["/settings/syslog_config", "/settings/kafka_config"];
+
+const atOrBelow = (route: string, root: string): boolean => route === root || route.startsWith(`${root}/`);
+
+// Refused on every deployment, with everything below a route that has no
+// harmless route under it.
+export function sensitiveRoute(pathname: string): boolean {
+  const route = versionRoot(canonicalApiPath(pathname));
+  return SENSITIVE_ROUTES.some((root) => route === root
+    || route.startsWith(`${root}/`) && !HARMLESS_ROUTES.some((harmless) => harmless.startsWith(`${root}/`)));
+}
+
+export function exportSettingsRoute(pathname: string): boolean {
+  const route = versionRoot(canonicalApiPath(pathname));
+  return EXPORT_SETTINGS_ROUTES.some((root) => atOrBelow(route, root));
 }
 
 // Raw path requests stay on the profile's HTTPS origin and version root, and
 // never reach the credential-export or token-exchange routes, on the first
 // hop and on every redirect.
 export function assertRawDestination(
-  profile: Pick<SelectedProfile, "kind" | "origin" | "apiVersion">, url: URL, surface: string, subtree = false,
+  profile: Pick<SelectedProfile, "kind" | "origin" | "apiVersion">, url: URL, surface: string,
 ): void {
-  if (url.protocol !== "https:" || url.origin !== profile.origin || !url.pathname.startsWith(versionPrefix(profile))) {
+  if (url.protocol !== "https:" || url.origin !== profile.origin
+    || !canonicalApiPath(url.pathname).startsWith(versionPrefix(profile).toLowerCase())) {
     throw new AxiError(`Refusing API path outside ${versionPrefix(profile)}`, "DESTINATION_DENIED", [
       `${surface} stay under ${profile.origin}${versionPrefix(profile)}; no credential was sent`,
     ]);
   }
-  const route = canonicalRoute(url.pathname);
-  const sensitive = inventory.operations.some((operation) => operation.deployment === profile.kind
-    && (operation.disposition === "blocked" || operation.effect === "auth-exchange")
-    && (canonicalRoute(operation.path) === route || subtree && route.startsWith(`${canonicalRoute(operation.path)}/`)));
-  if (sensitive) {
+  if (sensitiveRoute(url.pathname)) {
     throw new AxiError("Refusing sensitive Vectra route", "OPERATION_BLOCKED", [
       `Credential, token and secret routes stay blocked on every surface, including ${surface.toLowerCase()}`,
     ]);
@@ -478,7 +529,7 @@ export function createSession(args: {
   // redacted and export settings keep their stricter redaction.
   async function requestPath(url: string, signal?: AbortSignal): Promise<SessionResponse> {
     let current = url;
-    assertRawDestination(profile, new URL(current), "Raw API reads", true);
+    assertRawDestination(profile, new URL(current), "Raw API reads");
     ensureActive(signal);
     let authorization: string;
     try {
@@ -490,14 +541,14 @@ export function createSession(args: {
     for (let hops = 0; ; hops++) {
       ensureActive(signal);
       const target = new URL(current);
-      assertRawDestination(profile, target, "Raw API reads", true);
+      assertRawDestination(profile, target, "Raw API reads");
       const response = await sendRaw(profile, configPath, redactor, transport,
         { method: "GET", url: current, headers: { Authorization: authorization, Accept: "application/json" },
           ...(signal ? { signal } : {}) });
       if (response.status < 300 || response.status > 399) {
         const body = decodeResourceBody(profile, response, redactor);
-        const exportSettings = /^qux\.setting\.(syslog|kafka)\.show$/.test(routeOperation(profile, target)?.id ?? "");
-        return { status: 200, body: exportSettings ? redactExportSettings(body, redactor) : redactCredentialFields(redactor.payload(body)) };
+        return { status: 200, body: exportSettingsRoute(target.pathname)
+          ? redactExportSettings(body, redactor) : redactCredentialFields(redactor.payload(body)) };
       }
       if (!response.location) {
         throw new AxiError("Vectra redirect has no destination", "REQUEST_FAILED", [
@@ -509,6 +560,7 @@ export function createSession(args: {
           "The session follows at most 3 same-origin redirects; no credential was forwarded further",
         ]);
       }
+      assertRawLocation(response.location);
       try {
         current = new URL(response.location, current).href;
       } catch {
