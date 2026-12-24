@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/knowttl/vectra-axi/compare/v0.2.0...v0.2.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* hide every secret-named field in named reads and write answers ([#131](https://github.com/knowttl/vectra-axi/issues/131)) ([046de6c](https://github.com/knowttl/vectra-axi/commit/046de6c64c4cc5abe9db77ed410addec702ee392))
+
 ## [0.2.0](https://github.com/knowttl/vectra-axi/compare/v0.1.16...v0.2.0) (2026-12-24)
 
 
