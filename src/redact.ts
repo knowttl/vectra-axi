@@ -137,7 +137,9 @@ class FormIndex {
     const found: Span[] = [];
     const add = (form: Form, at: number): void => {
       const start = at - form.offset;
-      if (formAt(text, start, form)) found.push({ start, end: start + form.text.length, length: form.text.length, replacement: this.forms.get(form.text)! });
+      if (!formAt(text, start, form)) return;
+      const length = form.text.length, replacement = this.forms.get(form.text)!;
+      found.push({ start, end: start + length, length, replacement, own: replacement === REDACTED });
     };
     if (this.grams.size > 0) for (let at = 0; at + GRAM <= text.length; at++) {
       const lengths = this.grams.get(text.slice(at, at + GRAM));
@@ -151,6 +153,7 @@ class FormIndex {
       if (!last || span.start >= last.end) joined.push(span);
       else {
         last.end = Math.max(last.end, span.end);
+        last.own ||= span.own;
         if (span.length > last.length) Object.assign(last, { length: span.length, replacement: span.replacement });
       }
     }
@@ -158,7 +161,8 @@ class FormIndex {
   }
 }
 
-type Span = { start: number; end: number; length: number; replacement: string };
+// `own` says the tool's credential or the caller's secret stands in it, also under a longer vendor value.
+type Span = { start: number; end: number; length: number; replacement: string; own: boolean };
 
 // Names a multi-value pattern such as X-ApiKeys: may carry before a placeholder.
 const KNOWN_NAME = /^(?:accesskey|secretkey|token|(?:access|id|refresh|auth)_token|password|accountkey|sig)$/i;
@@ -296,7 +300,7 @@ export class SecretRedactor {
           } catch { /* Malformed webhook URLs are still registered in full. */ }
         }
       }
-      if (typeof child === "string" && (this.legacy || inParams) && MAIN_SECRET_FIELD.test(key) || !this.legacy && secretNamed(key, child)) keep(String(child));
+      if (typeof child === "string" && (this.legacy || inParams) && MAIN_SECRET_FIELD.test(key) || !this.legacy && (secretNamed(key, child) || PAYLOAD_FIELD.test(key) && (typeof child === "string" || typeof child === "number"))) keep(String(child));
       this.notificationSecrets(child, inParams || key === "destination_params", register, mark);
     }
   }
@@ -351,7 +355,7 @@ export class SecretRedactor {
 
   // Whether the text holds the tool's own credential or the caller's own secret.
   holdsOwn(value: string): boolean {
-    return this.secrets.spans(value).some(({ replacement }) => replacement === REDACTED);
+    return this.secrets.spans(value).some(({ own }) => own);
   }
 
   value(value: unknown): unknown {

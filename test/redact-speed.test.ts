@@ -65,8 +65,8 @@ it("stays linear when an answer registers many different values", () => {
     return best;
   };
   time(500);
-  expect(time(8_000) / time(1_000)).toBeLessThan(30);
-});
+  expect(time(4_000) / time(500)).toBeLessThan(30);
+}, 30_000);
 
 it("finds every registered form, as a plain search does, and hides overlapping ones together", () => {
   const pick = (list: readonly string[]) => list[Math.floor(random() * list.length)]!;

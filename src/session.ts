@@ -524,7 +524,7 @@ export function createSession(args: {
         const exportSettings = /^qux\.setting\.(syslog|kafka)\.show$/.test(operation);
         return { status: 200, body: exportSettings && (preview || !showSecrets) ? redactExportSettings(body, redactor, !preview)
           : redactor.payload(body, preview ? { hide: true, mark: false } : {}),
-          ...(typeof next === "string" && !redactor.holdsOwn(next) ? { next } : {}),
+          ...(typeof next === "string" ? { next: linkHoldsOwn(next, redactor) ? REFUSED_LINK : next } : {}),
           ...(exportSettings || operation.endsWith(".triage-rule.show") ? { bodyDigest: resourceDigest(body) } : {}) };
       }
       if (!response.location) {
@@ -670,6 +670,16 @@ export function mutationAccepted(error: unknown): boolean {
     }
   }
   return false;
+}
+
+// Outside every operation, so the destination check refuses it.
+const REFUSED_LINK = "/***redacted***";
+
+// Whether a link holds the tool's own credential, as written or after a URL parser decodes its query.
+function linkHoldsOwn(link: string, redactor: SecretRedactor): boolean {
+  let parts: string[] = [];
+  try { parts = [...new URL(link, "https://link.invalid").searchParams].flat(); } catch { /* An invalid link is refused later. */ }
+  return [link, ...parts].some((part) => redactor.holdsOwn(part));
 }
 
 const REASON_LIMIT = 500;

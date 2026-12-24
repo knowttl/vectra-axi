@@ -622,10 +622,32 @@ it.each([["direct", undefined, { api_token: "page_size=100" }], ["hosted", "1", 
     expect(output.code).toBeUndefined();
   });
 
-it("never puts the tool's own credential from a next link into a cursor", async () => {
-  const next = "https://fixture.invalid/api/v2.5/hosts?page=synthetic-token&page_size=100";
-  const output = await run(["host", "list", "--limit", "1", "--profile", "lab"], fake(json({ count: 2, next, results: [{ id: 1, name: "h1" }] })).transport);
-  const text = JSON.stringify(output);
-  expect(text).not.toContain("synthetic-token");
-  for (const [run64] of text.matchAll(/[\w-]{40,}/g)) expect(Buffer.from(run64, "base64url").toString()).not.toContain("synthetic-token");
+it.each([
+  ["as written", "synthetic-token", {}],
+  ["with an escaped letter", "synt%68etic-token", {}],
+  ["inside a longer vendor value", "xsynthetic-token-long", { api_token: "xsynthetic-token-long" }],
+])("never follows or saves a next link that holds the tool's own credential %s", async (_name, value, field) => {
+  const reply = () => json({ count: 2, next: `https://fixture.invalid/api/v2.5/hosts?page=${value}&page_size=100`, results: [{ id: 1, name: "h1", ...field }] });
+  const cut = await run(["host", "list", "--limit", "1", "--profile", "lab"], fake(reply()).transport);
+  if (typeof cut.cursor === "string") {
+    expect(cut.cursor).toMatch(/^[\w-]+$/);
+    expect(Buffer.from(cut.cursor, "base64url").toString()).not.toContain("synthetic-token");
+  }
+  const { calls, transport } = fake(reply(), json({ count: 2, next: null, results: [] }));
+  const refused = await run(["host", "list", "--limit", "2", "--profile", "lab"], transport);
+  expect(calls).toHaveLength(1);
+  expect(JSON.stringify(refused)).toContain("DESTINATION_DENIED");
+  expect(JSON.stringify(refused)).toContain("h1");
+});
+
+it("never follows a next link that holds a credential with a plus for its space", async () => {
+  vi.stubEnv("CLOUD_SECRET", "synthetic secret");
+  const { calls, transport } = fake(json({ count: 2, next: "https://fixture.invalid/api/v3.4/hosts?page=synthetic+secret&page_size=100", results: [{ id: 1, name: "h1" }] }), json({ count: 2, next: null, results: [] }));
+  await run(["host", "list", "--limit", "2", "--profile", "cloud"], transport);
+  expect(calls).toHaveLength(1);
+});
+
+it("hides a value under tokens in other text too", async () => {
+  const output = await run(["host", "show", "--id", "19", "--full", "--profile", "lab"], fake(json({ id: 19, tokens: "tok_12345678", note: "echo tok_12345678" })).transport);
+  expect(output.host).toEqual({ id: 19, tokens: HIDDEN, note: `echo ${HIDDEN}` });
 });
