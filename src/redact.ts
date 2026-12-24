@@ -329,6 +329,25 @@ function markPieces(text: string): { text: string; found: boolean } {
   return { text: result + text.slice(from), found };
 }
 
+// The value as it is printed, with the placeholder for every hidden vendor value,
+// and whether one was hidden. It is the same in every process.
+export function finished<T>(value: T): { value: T; hidden: boolean } {
+  let hidden = false;
+  const walk = (child: unknown): unknown => {
+    if (typeof child === "string") {
+      if (!child.includes("\u{F8FF}")) return child;
+      const whole = child.split(VENDOR_MARK);
+      const pieces = markPieces(whole.join(REDACTED));
+      if (whole.length > 1 || pieces.found) hidden = true;
+      return pieces.text;
+    }
+    if (Array.isArray(child)) return child.map(walk);
+    if (child && typeof child === "object") return Object.fromEntries(Object.entries(child).map(([key, inner]) => [walk(key), walk(inner)]));
+    return child;
+  };
+  return { value: walk(value) as T, hidden };
+}
+
 // Only values long enough to be unambiguous are registered for text
 // replacement. Shorter ones are redacted by field name alone. The rules of
 // 0.1.15, which a hosted run keeps, register values of any length.
@@ -547,20 +566,7 @@ export class SecretRedactor {
   // Every printed or journaled value passes through here, which turns each
   // hidden vendor value into the placeholder and reports whether one is left.
   finish<T>(value: T): { value: T; hidden: boolean } {
-    let hidden = false;
-    const walk = (child: unknown): unknown => {
-      if (typeof child === "string") {
-        if (!child.includes("\u{F8FF}")) return child;
-        const whole = child.split(VENDOR_MARK);
-        const pieces = markPieces(whole.join(REDACTED));
-        if (whole.length > 1 || pieces.found) hidden = true;
-        return pieces.text;
-      }
-      if (Array.isArray(child)) return child.map(walk);
-      if (child && typeof child === "object") return Object.fromEntries(Object.entries(child).map(([key, inner]) => [walk(key), walk(inner)]));
-      return child;
-    };
-    return { value: walk(value) as T, hidden };
+    return finished(value);
   }
 
   finishText(text: string): string {

@@ -1,7 +1,7 @@
-import { createHash } from "node:crypto";
 import { AxiError } from "axi-sdk-js";
 import { z } from "zod";
-import type { Session } from "./session.js";
+import { finished } from "./redact.js";
+import { resourceDigest, type Session } from "./session.js";
 
 // RUX-03 shared checkpoint-feed machinery, extracted from part a
 // (detection events) for reuse by the entity-scoring and audit event feeds
@@ -69,6 +69,10 @@ type CheckpointCursor = {
 function canonicalQuery(query: Record<string, string>): string {
   return JSON.stringify(Object.keys(query).sort().map((key) => [key, query[key]]));
 }
+
+// Binds a cursor to the batch as printed: the mark of a hidden value is new for
+// each process, and a digest over the value itself would let a short one be guessed.
+export const batchDigest = (events: readonly unknown[]): string => resourceDigest(finished(events).value);
 
 function cursorInvalid(noun: string, detail: string): AxiError {
   return new AxiError(`Invalid ${noun} cursor: ${detail}`, "VALIDATION_ERROR", [
@@ -190,11 +194,7 @@ export async function runCheckpointFeed(
     checkpoint,
     remaining_count: remainingCount,
   };
-  const batchHash = createHash("sha256").update(JSON.stringify(events, (_key, value: unknown) => {
-    if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
-    const record = value as Record<string, unknown>;
-    return Object.fromEntries(Object.keys(record).sort().map((key) => [key, record[key]]));
-  })).digest("hex");
+  const batchHash = batchDigest(events);
   if (offset > events.length || (expectedBatchHash !== undefined && expectedBatchHash !== batchHash)) {
     throw new AxiError(`Vectra ${config.noun} feed changed since the cursor was issued`,
       "RESPONSE_INVALID", [`Reissue ${config.leaf} without --cursor to read the current batch`]);
