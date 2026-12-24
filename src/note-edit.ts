@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { AxiError } from "axi-sdk-js";
 import { z } from "zod";
 import { NOTE_TRUNCATE_AT, noteOwnerId, type LeafResult, type NoteKind } from "./notes.js";
+import { shorten } from "./redact.js";
 import type { Session } from "./session.js";
 import type { MutationCoordinator, MutationDefinition } from "./writes.js";
 import { rejection } from "./writes.js";
@@ -132,9 +133,7 @@ export function desiredEditText(
 // Long note text keeps the READ-03 preview shape: the first 1200
 // characters with the total, so before/after previews stay bounded.
 export function previewNoteText(text: string): string {
-  return text.length > NOTE_TRUNCATE_AT
-    ? `${text.slice(0, NOTE_TRUNCATE_AT)}\n... (truncated, ${text.length} chars total)`
-    : text;
+  return shorten(text, NOTE_TRUNCATE_AT) ?? text;
 }
 
 async function readNoteEntries(session: Session, kind: NoteKind, id: number): Promise<NoteEntry[]> {

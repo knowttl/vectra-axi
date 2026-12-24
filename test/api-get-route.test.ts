@@ -73,7 +73,7 @@ it("keeps credential-named fields and the tool's own credential redacted", async
   const { transport } = fake({ status: 200, bodyText: JSON.stringify(body) });
   const output = await run(["api", "get", "settings/future", "--profile", "lab"], transport);
   expect(output.result).toEqual({ name: "syslog-a", api_key: "***redacted***",
-    nested: { client_secret: "***redacted***", hint: "***redacted***" }, tokens_shown: "***redacted***" });
+    nested: { client_secret: "***redacted***", hint: "***redacted***" }, tokens_shown: true });
   expect(output.help).toEqual([expect.stringContaining("showSecrets: true")]);
 });
 
@@ -241,7 +241,7 @@ it("redacts vendor credential field names and keeps ordinary fields", async () =
     signing_key: "***redacted***", bearer: "***redacted***", jwt: "***redacted***", client_cert: "***redacted***",
     pem: "***redacted***", notes: "***redacted***",
     oauth: { client_id: "***redacted***", client_secret: "***redacted***" },
-    owner: { client_id: "ordinary-client", name: "team", token_count: "***redacted***", tokens_shown: "***redacted***" },
+    owner: { client_id: "ordinary-client", name: "team", token_count: 5, tokens_shown: true },
     cert_expiry: "2027-01-01",
   });
 });

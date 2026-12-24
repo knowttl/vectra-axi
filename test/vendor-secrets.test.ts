@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
 import { decode } from "@toon-format/toon";
 import { main } from "../src/cli.js";
+import { previewNoteText } from "../src/note-edit.js";
+import { SecretRedactor } from "../src/redact.js";
 import type { RawTransport } from "../src/session.js";
 
 // One switch for secrets the vendor returns: showSecrets in a profile, or
@@ -69,7 +71,7 @@ const typed = { id: 1, api_key: "vendor-string-key", access_key: 4242, password_
 it("hides every value type under a secret field in an answer without a schema, and says so once", async () => {
   const { transport } = fake(json(typed));
   const output = await run(["api", "get", "settings/future", "--profile", "lab"], transport);
-  expect(output.result).toEqual({ id: 1, api_key: HIDDEN, access_key: HIDDEN, password_hash: HIDDEN, client_secret: HIDDEN,
+  expect(output.result).toEqual({ id: 1, api_key: HIDDEN, access_key: HIDDEN, password_hash: true, client_secret: HIDDEN,
     signing_key: HIDDEN, hmac_key: "", private_token: null, name: "ordinary" });
   expect(notices(output)).toHaveLength(1);
   expect(JSON.stringify(output)).not.toMatch(/vendor-string-key|4242|vendor-nested|vendor-list-key/);
@@ -94,12 +96,14 @@ it("shows vendor secrets for an environment profile with VECTRA_AXI_SHOW_SECRETS
 
 // What main printed in a hosted run, and what this version must keep there
 // while showSecrets is absent. Explicit false follows the new rules, true shows.
-const hostedRead = { password: "vendor-password", access_key: 4242, client_id: "vendor-client", api_key: "", note: "ordinary" };
+const hostedRead = { password: "vendor-password", access_key: 4242, client_id: "vendor-client", api_key: "", note: "ordinary",
+  scanner: { scanner_key: "vendor-scanner-key", linking_key: "vendor-linking-key", client_id: "vendor-scanner-client" } };
 const hostedWrite = { id: 9, api_key: "vendor-write-key", echo: "caller-input-secret" };
 it.each([
-  ["no setting", {}, { password: HIDDEN, access_key: 4242, client_id: HIDDEN, api_key: HIDDEN, note: "ordinary" }, 0,
+  ["no setting", {}, { password: HIDDEN, access_key: 4242, client_id: HIDDEN, api_key: HIDDEN, note: "ordinary", scanner: hostedRead.scanner }, 0,
     { id: 9, api_key: "vendor-write-key", echo: "caller-input-secret" }, "Refusing sensitive Vectra route"],
-  ["showSecrets false", { showSecrets: false }, { password: HIDDEN, access_key: HIDDEN, client_id: HIDDEN, api_key: "", note: "ordinary" }, 1,
+  ["showSecrets false", { showSecrets: false }, { password: HIDDEN, access_key: HIDDEN, client_id: HIDDEN, api_key: "", note: "ordinary",
+    scanner: { scanner_key: HIDDEN, linking_key: HIDDEN, client_id: HIDDEN } }, 1,
     { id: 9, api_key: HIDDEN, echo: HIDDEN }, "Refusing a route that returns secrets while secrets are hidden"],
   ["showSecrets true", { showSecrets: true }, hostedRead, 0,
     { id: 9, api_key: "vendor-write-key", echo: HIDDEN }, undefined],
@@ -354,4 +358,94 @@ it("follows the switch in error texts that carry the vendor's reason", async () 
   const shown = await run(["api", "post", "detections/7/notes", "--body", "{}", "--profile", "lab"], fake(reason).transport);
   expect(shown).toMatchObject({ error: "The API refused the write with HTTP 403 and nothing was changed: Denied for AccountKey=vendor-account-key" });
   expect(notices(shown)).toHaveLength(0);
+});
+
+it.each([
+  ["a note edit or delete preview", (text: string) => previewNoteText(text), 1200],
+])("never prints a piece of a hidden value from %s", (_name, preview, limit) => {
+  const redactor = new SecretRedactor();
+  for (let offset = 1; offset < 60; offset++) {
+    const text = redactor.payload(`${"x".repeat(limit - offset)} token=vendor-note-token ${"y".repeat(50)}`) as string;
+    const { value, hidden } = redactor.finish(preview(text));
+    expect(value).not.toMatch(/\u{F8FF}|vendor-note-token/u);
+    expect(value).toContain(HIDDEN);
+    expect(hidden).toBe(true);
+  }
+});
+
+it("never prints a piece of a hidden value from the home view's detection columns", async () => {
+  const row = (offset: number) => ({ id: offset, detection_type: `${"x".repeat(80 - offset)} token=vendor-type-token`,
+    state: `${"s".repeat(80 - offset)} token=vendor-state-token`, threat: 1, certainty: 1 });
+  const rows = Array.from({ length: 40 }, (_, index) => row(index + 1));
+  const output = await run(["--profile", "lab"], fake(json({ count: rows.length, next: null, results: rows })).transport);
+  const text = JSON.stringify(output);
+  expect(text).toContain(HIDDEN);
+  expect(text).not.toMatch(/\u{F8FF}|vendor-type-token|vendor-state-token/u);
+});
+
+it("turns any piece of a hidden value left by a cut into the placeholder, and leaves other private-use text alone", () => {
+  const redactor = new SecretRedactor();
+  const marked = redactor.payload("token=vendor-cut-token") as string;
+  const at = marked.indexOf("\u{F8FF}");
+  for (const piece of [marked.slice(0, at + 1), marked.slice(0, at + 10), `${marked.slice(0, at + 10)} after`, marked.slice(0, -1), `before ${marked.slice(at + 30)}`]) {
+    const { value, hidden } = redactor.finish(piece);
+    expect(value).not.toContain("\u{F8FF}");
+    expect(value).toContain(HIDDEN);
+    expect(hidden).toBe(true);
+  }
+  expect(redactor.finish("Apple \u{F8FF} logo")).toEqual({ value: "Apple \u{F8FF} logo", hidden: false });
+});
+
+it("gives no notice for a text secret that is already the placeholder or the tool's own hidden credential", async () => {
+  const body = { note: `a?token=${HIDDEN}&b=2 Authorization: Bearer synthetic-token, X-ApiKeys: accessKey=${HIDDEN}; secretKey=${HIDDEN}` };
+  const output = await run(["api", "get", "settings/future", "--profile", "lab"], fake(json(body)).transport);
+  expect(output.result).toEqual({ note: `a?token=${HIDDEN}&b=2 Authorization: Bearer ${HIDDEN}, X-ApiKeys: accessKey=${HIDDEN}; secretKey=${HIDDEN}` });
+  expect(notices(output)).toHaveLength(0);
+});
+
+it("hides before it cuts the vendor's reason, so no piece of the tool's own credential is printed", async () => {
+  const reason = { status: 403, bodyText: JSON.stringify({ detail: `${"x".repeat(495)}synthetic-token and more` }) };
+  const output = await run(["api", "post", "detections/7/notes", "--body", "{}", "--profile", "lab"], fake(reason).transport);
+  expect(output).toMatchObject({ code: "ACCESS_DENIED" });
+  expect(String(output.error)).not.toContain("synth");
+  expect(String(output.error)).toContain(HIDDEN);
+});
+
+it("hides a scanner or linking key inside lists and nested objects", async () => {
+  const body = { scanners: [{ id: 1, key: "vendor-scanner-a" }], linking: [{ key: "vendor-linking-b" }],
+    sensor_linking_info: { items: [{ key: "vendor-linking-c" }] }, other: [{ key: "kept" }] };
+  const output = await run(["api", "get", "settings/future", "--profile", "lab"], fake(json(body)).transport);
+  expect(output.result).toEqual({ scanners: [{ id: 1, key: HIDDEN }], linking: [{ key: HIDDEN }],
+    sensor_linking_info: { items: [{ key: HIDDEN }] }, other: [{ key: "kept" }] });
+  expect(notices(output)).toHaveLength(1);
+});
+
+it("hides lowercase percent-encoded forms of the tool's own credential", async () => {
+  vi.stubEnv("CLOUD_SECRET", "synthetic?>?~secret?>?~");
+  profiles({ showSecrets: true });
+  const lower = (text: string) => encodeURIComponent(text).replace(/%[0-9A-F]{2}/g, (escape) => escape.toLowerCase());
+  const encoded = [0, 1, 2].map((pad) => Buffer.from(`${"x".repeat(pad)}synthetic?>?~secret?>?~tail`).toString("base64"));
+  const body = { echo: [lower("synthetic?>?~secret?>?~"), ...encoded.map(lower)].join(" ") };
+  const output = await run(["api", "get", "settings/future", "--profile", "cloud"], fake(json(body)).transport);
+  const text = JSON.stringify(output.result);
+  expect(text).not.toContain(lower("synthetic?>?~secret?>?~"));
+  expect(text).not.toMatch(/%2b|%2f/);
+  expect(notices(output)).toHaveLength(0);
+});
+
+it("keeps counts and flags readable and hides numbers and booleans only under a secret name", async () => {
+  const body = { token_count: 5, password_attacks: 3, has_token: true, password: 0, a: { client_id: "vendor-a", password: 0 },
+    b: { client_id: "vendor-b", access_key: 4242 }, c: { client_id: "kept", has_token: true } };
+  const output = await run(["api", "get", "settings/future", "--profile", "lab"], fake(json(body)).transport);
+  expect(output.result).toEqual({ token_count: 5, password_attacks: 3, has_token: true, password: HIDDEN,
+    a: { client_id: HIDDEN, password: HIDDEN }, b: { client_id: HIDDEN, access_key: HIDDEN }, c: { client_id: "kept", has_token: true } });
+});
+
+it("keeps the tool's own secret the plain placeholder without a notice when a vendor returns it under a secret name", async () => {
+  const echoed = { id: "d1", destination_type: "webhook", title: "ops", enabled: true,
+    config: { destination_params: { url: "synthetic-secret", secret: "synthetic-secret" } } };
+  const output = await run(["notification", "destination", "show", "--id", "d1", "--profile", "cloud"], fake(json({ destination: echoed })).transport);
+  expect(output).toMatchObject({ config: { destination_params: { url: HIDDEN, secret: HIDDEN } } });
+  expect(JSON.stringify(output)).not.toContain("synthetic-secret");
+  expect(notices(output)).toHaveLength(0);
 });

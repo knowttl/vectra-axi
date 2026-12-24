@@ -3,7 +3,7 @@ import { z } from "zod";
 import { collect, collectionBudget, collectionLimit, resume } from "./collections.js";
 import { embeddedNoteSummary } from "./notes.js";
 import type { Session } from "./session.js";
-import { shorten } from "./redact.js";
+import { cut, shorten } from "./redact.js";
 
 // READ-01: QUX detection list/show on the CORE-01 session and CORE-02
 // collection reader. Later slices reuse this file's shape: catalogue flags map
@@ -304,8 +304,8 @@ export async function runDetectionHome(
     complete: result.complete && !inconsistent,
     detections: result.rows.map((row) => ({
       id: row.id,
-      detection_type: typeof row.detection_type === "string" ? row.detection_type.slice(0, 80) : row.detection_type,
-      state: typeof row.state === "string" ? row.state.slice(0, 80) : row.state,
+      detection_type: typeof row.detection_type === "string" ? cut(row.detection_type, 80) : row.detection_type,
+      state: typeof row.state === "string" ? cut(row.state, 80) : row.state,
       threat: row.threat, certainty: row.certainty,
     })),
     ...(result.error ? { error: result.error.message, code: result.error.code,

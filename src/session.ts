@@ -9,7 +9,7 @@ import type { CapabilityOperation } from "./inventory/schema.js";
 import { oauthCredentials, tokenRoute, type OAuthCredential, type TokenTransport } from "./oauth.js";
 import { profileAccess, type LoadedConfig, type SelectedProfile } from "./profiles.js";
 import type { SecretRedactor } from "./redact.js";
-import { redactExportSettings, SHOW_SECRETS_HINT } from "./redact.js";
+import { cut, redactExportSettings, SHOW_SECRETS_HINT } from "./redact.js";
 import { consumeMutationAuthorization } from "./writes.js";
 
 // Single HTTP seam for the session. Tests inject a fake; production uses nodeTransport.
@@ -680,7 +680,7 @@ function vendorReason(bodyText: string, redactor: SecretRedactor): string | unde
     : ["detail", "error_description", "message", "error", "_meta"].map((key) => record[key])
       .map((value) => value && typeof value === "object" && "message" in value ? (value as { message: unknown }).message : value)
       .find((value): value is string => typeof value === "string" && value.trim() !== "");
-  return reason === undefined ? undefined : String(redactor.payload(reason.trim().slice(0, REASON_LIMIT)));
+  return reason === undefined ? undefined : cut(String(redactor.payload(reason.trim())), REASON_LIMIT);
 }
 
 function decodeMutationBody(response: Awaited<ReturnType<RawTransport>>, redactor: SecretRedactor): unknown {
