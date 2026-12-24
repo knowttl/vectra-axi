@@ -1,7 +1,7 @@
 import { AxiError } from "axi-sdk-js";
 import { inventory } from "./catalogue.js";
 import type { CapabilityOperation } from "./inventory/schema.js";
-import { failedRead, parseRetryAfter, type Session, type SessionRequestOptions } from "./session.js";
+import { failedRead, parseRetryAfter, type Session, type SessionRequestOptions, type SessionResponse } from "./session.js";
 
 // CORE-02: bounded collection reads over the CORE-01 session.
 //
@@ -315,7 +315,7 @@ async function fetchPageWithRetry(args: {
   signal: AbortSignal | undefined;
   deadlineAt: number;
   counter: CollectionBudget;
-}): Promise<unknown> {
+}): Promise<SessionResponse> {
   const { session, operation, pathParams, pageQuery, policy, clock, signal, deadlineAt, counter } = args;
   let attempt = 0;
   for (;;) {
@@ -338,7 +338,7 @@ async function fetchPageWithRetry(args: {
           }),
         ]);
         ensureLive(signal, clock, deadlineAt, policy.deadlineMs);
-        return response.body;
+        return response;
       } finally {
         signal?.removeEventListener("abort", onAbort);
         controller.abort();
@@ -475,7 +475,7 @@ async function runPages<T>(run: PageRun<T>): Promise<CollectionResult<T>> {
       pending = { page: pageQuery, offset };
       ensureLive(signal, clock, deadlineAt, policy.deadlineMs);
       const key = canonical(pageQuery);
-      const body = await fetchPageWithRetry({
+      const { body, next } = await fetchPageWithRetry({
         session, operation, pathParams, pageQuery, policy, clock, signal, deadlineAt, counter,
       });
       seen.add(key);
@@ -516,7 +516,7 @@ async function runPages<T>(run: PageRun<T>): Promise<CollectionResult<T>> {
       if (page.next === null) return { rows, total, complete: true };
       let validated: string;
       try {
-        validated = session.resolveContinuation(operation, page.next, { pathParams });
+        validated = session.resolveContinuation(operation, next ?? page.next, { pathParams });
       } catch (error) {
         throw new AdvanceFailed(error);
       }

@@ -31,7 +31,8 @@ export type SessionRequestOptions = {
   hideSecrets?: boolean;
 };
 
-export type SessionResponse = { status: number; body: unknown; bodyDigest?: string };
+// `next` is the vendor's own continuation link, which hiding a value in the body must not change.
+export type SessionResponse = { status: number; body: unknown; bodyDigest?: string; next?: string };
 
 // Compare full settings documents without exposing secrets removed from read output.
 export function resourceDigest(value: unknown): string {
@@ -214,7 +215,7 @@ function buildOperationUrl(
 // A credentialed request never leaves the profile's HTTPS origin, so a denied
 // destination fails before credential resolution and before any HTTP call.
 function assertDestination(profile: SelectedProfile, record: CapabilityOperation, url: URL, path: string): void {
-  if (url.protocol !== "https:" || url.origin !== profile.origin
+  if (url.protocol !== "https:" || url.origin !== profile.origin || url.username || url.password
     || !url.pathname.startsWith(versionPrefix(profile))) {
     throw new AxiError(`Refusing destination outside the profile origin for operation ${record.id}`, "DESTINATION_DENIED", [
       `Destinations must stay under ${profile.origin}${versionPrefix(profile)}; no credential was sent`,
@@ -519,10 +520,12 @@ export function createSession(args: {
       if (response.status < 300 || response.status > 399) {
         const body = decodeResourceBody(profile, response, redactor);
         const preview = options?.hideSecrets === true;
+        const next = body && typeof body === "object" && "next" in body ? body.next : undefined;
         const exportSettings = /^qux\.setting\.(syslog|kafka)\.show$/.test(operation);
         return { status: 200, body: exportSettings && (preview || !showSecrets) ? redactExportSettings(body, redactor, !preview)
           : redactor.payload(body, preview ? { hide: true, mark: false } : {}),
-          ...(exportSettings ? { bodyDigest: resourceDigest(body) } : {}) };
+          ...(typeof next === "string" ? { next: linkHoldsOwn(next, redactor) ? REFUSED_LINK : next } : {}),
+          ...(exportSettings || operation.endsWith(".triage-rule.show") ? { bodyDigest: resourceDigest(body) } : {}) };
       }
       if (!response.location) {
         throw new AxiError(`Vectra redirect for ${record.id} has no destination`, "REQUEST_FAILED", [
@@ -534,6 +537,7 @@ export function createSession(args: {
           "The session follows at most 3 same-origin redirects; no credential was forwarded further",
         ]);
       }
+      assertRedirectClean(response.location, redactor);
       current = resolveLink(profile, record, path, current, response.location);
     }
   }
@@ -591,6 +595,7 @@ export function createSession(args: {
           "The session follows at most 3 same-origin redirects; no credential was forwarded further",
         ]);
       }
+      assertRedirectClean(response.location, redactor);
       assertRawLocation(response.location);
       try {
         current = new URL(response.location, current).href;
@@ -669,6 +674,36 @@ export function mutationAccepted(error: unknown): boolean {
   return false;
 }
 
+// Outside every operation, so the destination check refuses it.
+const REFUSED_LINK = "/***redacted***";
+
+const LINK_DECODES = 10;
+
+// Whether any part of a link holds the tool's own credential, however many times it is percent-encoded
+// or form-encoded, where a plus stands for a space.
+// A link that is still encoded after the last pass counts as holding it.
+function linkHoldsOwn(link: string, redactor: SecretRedactor): boolean {
+  const forms = [link];
+  try { forms.push(new URL(link, "https://link.invalid").href); } catch { /* An invalid link is refused later. */ }
+  return ["+", " "].some((plus) => forms.some((form) => {
+    for (let text = form, pass = 0; pass <= LINK_DECODES; pass++) {
+      if (redactor.holdsOwn(text) || redactor.holdsOwn(text.replaceAll("+", plus))) return true;
+      const decoded = text.replaceAll("+", plus).replace(/(?:%[0-9a-f]{2})+/gi, (run) => Buffer.from(run.replaceAll("%", ""), "hex").toString());
+      if (decoded === text) return false;
+      text = decoded;
+    }
+    return true;
+  }));
+}
+
+function assertRedirectClean(location: string, redactor: SecretRedactor): void {
+  if (linkHoldsOwn(location, redactor)) {
+    throw new AxiError("Refusing a redirect that holds the tool's own credential", "DESTINATION_DENIED", [
+      "The server's Location header repeats the credential; the redirect was not followed",
+    ]);
+  }
+}
+
 const REASON_LIMIT = 500;
 
 // The vendor's own reason for refusing a write, redacted like any answer.
@@ -677,6 +712,7 @@ function vendorReason(bodyText: string, redactor: SecretRedactor): string | unde
   if (redactor.legacy) return undefined;
   let body: unknown;
   try { body = JSON.parse(bodyText); } catch { return undefined; }
+  redactor.notificationSecrets(body, false, !redactor.showSecrets, true);
   const record = body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
   const reason = typeof body === "string" ? body
     : ["detail", "error_description", "message", "error", "_meta"].map((key) => record[key])

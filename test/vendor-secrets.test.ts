@@ -21,7 +21,7 @@ const rux = { kind: "rux", origin: "https://fixture.invalid", apiVersion: "3.4",
 const environment = { VECTRA_AXI_KIND: "qux", VECTRA_AXI_ORIGIN: "https://fixture.invalid", VECTRA_AXI_API_VERSION: "2.5",
   VECTRA_AXI_AUTH: "token", VECTRA_AXI_TOKEN: "synthetic-env-token" };
 const HIDDEN = "***redacted***";
-type Reply = { status: number; bodyText: string };
+type Reply = { status: number; bodyText: string; location?: string };
 
 beforeEach(() => {
   vi.stubEnv("SENTINEL_TOKEN", "synthetic-token");
@@ -534,4 +534,168 @@ it("hides numbers under compound secret names and one-time codes, and keeps coun
     passcode: HIDDEN, otp: HIDDEN, totp: HIDDEN, one_time_code: HIDDEN, mfa_code: HIDDEN, verification_code: HIDDEN,
     token_count: 5, password_attacks: 3, api_key_count: 2, has_token: true, mfa_enabled: false });
   expect(notices(output)).toHaveLength(1);
+});
+
+// A field whose name says it holds a secret, at any depth, beside fields
+// whose names only mention one.
+const secretNamedBody = { id: 19, name: "web-01", api_token: "vendor-api-token-1", webhookSecret: "vendor-webhook-1", smtp_password: "short",
+  passcode: 482913, nested: { config: { x_auth_token: "vendor-nested-token" } }, list: [{ apiKey: "vendor-list-key-1" }],
+  summary: "echo vendor-api-token-1 and short",
+  password_last_set: "2026-01-01", token_type: "Bearer", token_count: 3, next_page_token: "page-2-cursor", secret_name: "ordinary-name",
+  key: "plain-key", detection_key: "det-1", is_token: true, token_expiry: null };
+const directShown = { ...secretNamedBody, api_token: HIDDEN, webhookSecret: HIDDEN, smtp_password: HIDDEN, passcode: HIDDEN,
+  nested: { config: { x_auth_token: HIDDEN } }, list: [{ apiKey: HIDDEN }], summary: `echo ${HIDDEN} and short` };
+// 0.1.15 hid every string under a name with token, secret, password or authorization in it, also inside other text.
+const hostedShown = { ...secretNamedBody, api_token: HIDDEN, webhookSecret: HIDDEN, smtp_password: HIDDEN,
+  nested: { config: { x_auth_token: HIDDEN } }, summary: `echo ${HIDDEN} and short`,
+  password_last_set: HIDDEN, token_type: HIDDEN, next_page_token: HIDDEN, secret_name: HIDDEN };
+
+it("hides every secret-named field at any depth in a named read, and its echo in other text, with one notice", async () => {
+  const output = await run(["host", "show", "--id", "19", "--full", "--profile", "lab"], fake(json(secretNamedBody)).transport);
+  expect(output.host).toEqual(directShown);
+  expect(notices(output)).toHaveLength(1);
+});
+
+it("hides secret-named fields in a write answer and a preview", async () => {
+  const written = await run(["api", "post", "hosts/19/notes", "--body", "{}", "--profile", "lab"], fake(json(secretNamedBody)).transport);
+  expect(JSON.stringify(written)).not.toMatch(/vendor-api-token-1|vendor-webhook-1|vendor-nested-token|vendor-list-key-1|482913|"short"/);
+  expect(notices(written)).toHaveLength(1);
+  const redactor = new SecretRedactor();
+  expect(redactor.finish(redactor.payload(secretNamedBody, { hide: true, mark: false })).value).toEqual(directShown);
+});
+
+it("hides a secret-named field's value in the vendor's reason for a refused write", async () => {
+  const reason = { status: 403, bodyText: JSON.stringify({ detail: "Denied: vendor-error-token-1 is revoked", api_token: "vendor-error-token-1" }) };
+  const output = await run(["api", "post", "detections/7/notes", "--body", "{}", "--profile", "lab"], fake(reason).transport);
+  expect(output).toMatchObject({ code: "ACCESS_DENIED", error: `The API refused the write with HTTP 403 and nothing was changed: Denied: ${HIDDEN} is revoked` });
+});
+
+it("hides in a hosted run everything 0.1.15 hid by name, in named reads and raw write answers, without a notice", async () => {
+  vi.stubEnv("VECTRA_AXI_HOSTED", "1");
+  profiles({ writes: { allowWrites: true, operations: [] } });
+  const read = await run(["host", "show", "--id", "19", "--full", "--profile", "lab"], fake(json(secretNamedBody)).transport);
+  expect(read.host).toEqual(hostedShown);
+  expect(notices(read)).toHaveLength(0);
+  const written = await run(["api", "post", "hosts/19/notes", "--body", "{}", "--profile", "lab"], fake(json(secretNamedBody)).transport);
+  expect(written.response).toEqual(hostedShown);
+  expect(notices(written)).toHaveLength(0);
+});
+
+it("shows secret-named fields with showSecrets on, and never the tool's own credential", async () => {
+  profiles({ showSecrets: true });
+  const output = await run(["host", "show", "--id", "19", "--full", "--profile", "lab"],
+    fake(json({ ...secretNamedBody, own: "synthetic-token" })).transport);
+  expect(output.host).toEqual({ ...secretNamedBody, own: HIDDEN });
+});
+
+it.each([
+  ["an echo of the tool's credential", { api_token: HIDDEN, msg: "synthetic-token" }],
+  ["a text that is already hidden", { api_token: HIDDEN, summary: `already ${HIDDEN}` }],
+])("adds no notice when a secret-named field holds the placeholder beside %s", async (_name, fields) => {
+  const output = await run(["host", "show", "--id", "19", "--full", "--profile", "lab"], fake(json({ id: 19, name: "web-01", ...fields })).transport);
+  expect(output.host).toEqual({ id: 19, name: "web-01", ...fields, ...("msg" in fields ? { msg: HIDDEN } : {}) });
+  expect(notices(output)).toHaveLength(0);
+});
+
+it("hides a long hidden number in other text and in the vendor's reason", async () => {
+  const output = await run(["host", "show", "--id", "19", "--full", "--profile", "lab"],
+    fake(json({ id: 19, passcode: 48291345, summary: "code 48291345" })).transport);
+  expect(output.host).toEqual({ id: 19, passcode: HIDDEN, summary: `code ${HIDDEN}` });
+  const refused = await run(["api", "post", "detections/7/notes", "--body", "{}", "--profile", "lab"],
+    fake({ status: 403, bodyText: JSON.stringify({ detail: "Bad code 48291345", passcode: 48291345 }) }).transport);
+  expect(refused.error).toContain(`Bad code ${HIDDEN}`);
+});
+
+it("hides one-time codes in camel case and keeps result codes readable", async () => {
+  const codes = { userOtp: "12345678", userTOTP: "87654321", user_otp: "11223344" }, results = { token_status_code: "T-401", password_error_code: "ERR_BAD_PASS" };
+  const output = await run(["host", "show", "--id", "19", "--full", "--profile", "lab"], fake(json({ id: 19, ...codes, ...results })).transport);
+  expect(output.host).toEqual({ id: 19, userOtp: HIDDEN, userTOTP: HIDDEN, user_otp: HIDDEN, ...results });
+});
+
+it.each([["direct", undefined, { api_token: "page_size=100" }], ["hosted", "1", { password_last_set: "page_size=100" }]] as const)(
+  "follows the vendor's own next link in a %s run when a hidden value stands in it", async (_name, hosted, field) => {
+    vi.stubEnv("VECTRA_AXI_HOSTED", hosted);
+    const next = "https://fixture.invalid/api/v2.5/hosts?page=2&page_size=100";
+    const { calls, transport } = fake(json({ count: 2, next, results: [{ id: 1, name: "h1", ...field }] }), json({ count: 2, next: null, results: [{ id: 2, name: "h2" }] }));
+    const output = await run(["host", "list", "--limit", "2", "--profile", "lab"], transport);
+    expect(calls.map(({ url }) => url)[1]).toBe(next);
+    expect(output.code).toBeUndefined();
+  });
+
+const ownInLink: [string, string][] = [
+  ["as written", "hosts?page=synthetic-token"],
+  ["with an escaped letter", "hosts?page=synt%68etic-token"],
+  ["encoded twice", "hosts?page=synt%2568etic-token"],
+  ["encoded three times", "hosts?page=synt%252568etic-token"],
+  ["encoded more often than the tool decodes", `hosts?page=synt%${"25".repeat(20)}68etic-token`],
+  ["next to an invalid escape", "hosts?page=%zz%ffsynt%2568etic-token"],
+  ["split by a tab the URL parser drops", "hosts?page=synt\thetic-token"],
+  ["in a query name", "hosts?synt%2568etic-token=1"],
+  ["in the path", "hosts/synt%2568etic-token?page=2"],
+  ["in the fragment", "hosts?page=2#synt%2568etic-token"],
+];
+
+it.each<[string, string, object]>([
+  ...ownInLink.map(([name, link]): [string, string, object] => [name, link, {}]),
+  ["inside a longer vendor value", "hosts?page=xsynthetic-token-long", { api_token: "xsynthetic-token-long" }],
+])("never follows or saves a next link that holds the tool's own credential %s", async (_name, link, field) => {
+  const reply = () => json({ count: 2, next: `https://fixture.invalid/api/v2.5/${link}`, results: [{ id: 1, name: "h1", ...field }] });
+  const cut = await run(["host", "list", "--limit", "1", "--profile", "lab"], fake(reply()).transport);
+  expect(JSON.stringify(cut)).not.toMatch(/etic-token(?!-long)/);
+  if (typeof cut.cursor === "string") expect(Buffer.from(cut.cursor, "base64url").toString()).not.toContain("etic-token");
+  const { calls, transport } = fake(reply(), json({ count: 2, next: null, results: [] }));
+  const refused = await run(["host", "list", "--limit", "2", "--profile", "lab"], transport);
+  expect(calls).toHaveLength(1);
+  expect(JSON.stringify(refused)).toContain("DESTINATION_DENIED");
+  expect(JSON.stringify(refused)).toContain("h1");
+});
+
+it("never follows a next link with user information", async () => {
+  const { calls, transport } = fake(json({ count: 2, next: "https://alice:other@fixture.invalid/api/v2.5/hosts?page=2", results: [{ id: 1, name: "h1" }] }), json({ count: 2, next: null, results: [] }));
+  const refused = await run(["host", "list", "--limit", "2", "--profile", "lab"], transport);
+  expect(calls).toHaveLength(1);
+  expect(JSON.stringify(refused)).toContain("DESTINATION_DENIED");
+});
+
+it.each([
+  ["a named read", ["host", "list", "--profile", "lab"]],
+  ["a raw read", ["api", "get", "/api/v2.5/hosts", "--profile", "lab"]],
+])("never follows a redirect that holds the tool's own credential: %s", async (_name, argv) => {
+  for (const [, link] of ownInLink) {
+    const { calls, transport } = fake({ status: 302, bodyText: "", location: `/api/v2.5/${link}` }, json({ count: 0, next: null, results: [] }));
+    const refused = JSON.stringify(await run(argv, transport));
+    expect(calls).toHaveLength(1);
+    expect(refused).toContain("DESTINATION_DENIED");
+    expect(refused).not.toContain("etic-token");
+  }
+});
+
+const formEncode = (text: string): string => new URLSearchParams([["", text]]).toString().slice(1);
+
+it.each(["synthetic secret", "synth+tic é", "synth+tic %/s", "synth%20tic %=s"])("never follows a next link that holds the credential %j in one to three encodings", async (secret) => {
+  vi.stubEnv("CLOUD_SECRET", secret);
+  const encoders = [encodeURIComponent, encodeURI, formEncode];
+  let forms = [secret];
+  for (let depth = 0; depth < 3; depth++) {
+    forms = [...new Set(forms.flatMap((form) => encoders.map((encode) => encode(form))))];
+    for (const form of forms) {
+      const { calls, transport } = fake(json({ count: 2, next: `https://fixture.invalid/api/v3.4/hosts?page=${form}&page_size=100`, results: [{ id: 1, name: "h1" }] }), json({ count: 2, next: null, results: [] }));
+      const output = await run(["host", "list", "--limit", "2", "--profile", "cloud"], transport);
+      expect(calls, form).toHaveLength(1);
+      expect(JSON.stringify(output), form).toContain("DESTINATION_DENIED");
+    }
+  }
+});
+
+it.each(["synth%20tic+secret", "synth%2520tic%2Bsecret"])("never follows a next link that holds a credential with a percent escape and a space as %s", async (form) => {
+  vi.stubEnv("CLOUD_SECRET", "synth%20tic secret");
+  const { calls, transport } = fake(json({ count: 2, next: `https://fixture.invalid/api/v3.4/hosts?page=${form}&page_size=100`, results: [{ id: 1, name: "h1" }] }), json({ count: 2, next: null, results: [] }));
+  const output = await run(["host", "list", "--limit", "2", "--profile", "cloud"], transport);
+  expect(calls).toHaveLength(1);
+  expect(JSON.stringify(output)).toContain("DESTINATION_DENIED");
+});
+
+it("hides a value under tokens in other text too", async () => {
+  const output = await run(["host", "show", "--id", "19", "--full", "--profile", "lab"], fake(json({ id: 19, tokens: "tok_12345678", note: "echo tok_12345678" })).transport);
+  expect(output.host).toEqual({ id: 19, tokens: HIDDEN, note: `echo ${HIDDEN}` });
 });
