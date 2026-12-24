@@ -21,7 +21,7 @@ const rux = { kind: "rux", origin: "https://fixture.invalid", apiVersion: "3.4",
 const environment = { VECTRA_AXI_KIND: "qux", VECTRA_AXI_ORIGIN: "https://fixture.invalid", VECTRA_AXI_API_VERSION: "2.5",
   VECTRA_AXI_AUTH: "token", VECTRA_AXI_TOKEN: "synthetic-env-token" };
 const HIDDEN = "***redacted***";
-type Reply = { status: number; bodyText: string };
+type Reply = { status: number; bodyText: string; location?: string };
 
 beforeEach(() => {
   vi.stubEnv("SENTINEL_TOKEN", "synthetic-token");
@@ -622,22 +622,52 @@ it.each([["direct", undefined, { api_token: "page_size=100" }], ["hosted", "1", 
     expect(output.code).toBeUndefined();
   });
 
-it.each([
-  ["as written", "synthetic-token", {}],
-  ["with an escaped letter", "synt%68etic-token", {}],
-  ["inside a longer vendor value", "xsynthetic-token-long", { api_token: "xsynthetic-token-long" }],
-])("never follows or saves a next link that holds the tool's own credential %s", async (_name, value, field) => {
-  const reply = () => json({ count: 2, next: `https://fixture.invalid/api/v2.5/hosts?page=${value}&page_size=100`, results: [{ id: 1, name: "h1", ...field }] });
+const ownInLink: [string, string][] = [
+  ["as written", "hosts?page=synthetic-token"],
+  ["with an escaped letter", "hosts?page=synt%68etic-token"],
+  ["encoded twice", "hosts?page=synt%2568etic-token"],
+  ["encoded three times", "hosts?page=synt%252568etic-token"],
+  ["encoded more often than the tool decodes", `hosts?page=synt%${"25".repeat(20)}68etic-token`],
+  ["next to an invalid escape", "hosts?page=%zz%ffsynt%2568etic-token"],
+  ["split by a tab the URL parser drops", "hosts?page=synt\thetic-token"],
+  ["in a query name", "hosts?synt%2568etic-token=1"],
+  ["in the path", "hosts/synt%2568etic-token?page=2"],
+  ["in the fragment", "hosts?page=2#synt%2568etic-token"],
+];
+
+it.each<[string, string, object]>([
+  ...ownInLink.map(([name, link]): [string, string, object] => [name, link, {}]),
+  ["inside a longer vendor value", "hosts?page=xsynthetic-token-long", { api_token: "xsynthetic-token-long" }],
+])("never follows or saves a next link that holds the tool's own credential %s", async (_name, link, field) => {
+  const reply = () => json({ count: 2, next: `https://fixture.invalid/api/v2.5/${link}`, results: [{ id: 1, name: "h1", ...field }] });
   const cut = await run(["host", "list", "--limit", "1", "--profile", "lab"], fake(reply()).transport);
-  if (typeof cut.cursor === "string") {
-    expect(cut.cursor).toMatch(/^[\w-]+$/);
-    expect(Buffer.from(cut.cursor, "base64url").toString()).not.toContain("synthetic-token");
-  }
+  expect(JSON.stringify(cut)).not.toMatch(/etic-token(?!-long)/);
+  if (typeof cut.cursor === "string") expect(Buffer.from(cut.cursor, "base64url").toString()).not.toContain("etic-token");
   const { calls, transport } = fake(reply(), json({ count: 2, next: null, results: [] }));
   const refused = await run(["host", "list", "--limit", "2", "--profile", "lab"], transport);
   expect(calls).toHaveLength(1);
   expect(JSON.stringify(refused)).toContain("DESTINATION_DENIED");
   expect(JSON.stringify(refused)).toContain("h1");
+});
+
+it("never follows a next link with user information", async () => {
+  const { calls, transport } = fake(json({ count: 2, next: "https://synt%2568etic-token@fixture.invalid/api/v2.5/hosts?page=2", results: [{ id: 1, name: "h1" }] }), json({ count: 2, next: null, results: [] }));
+  const refused = await run(["host", "list", "--limit", "2", "--profile", "lab"], transport);
+  expect(calls).toHaveLength(1);
+  expect(JSON.stringify(refused)).toContain("DESTINATION_DENIED");
+});
+
+it.each([
+  ["a named read", ["host", "list", "--profile", "lab"]],
+  ["a raw read", ["api", "get", "/api/v2.5/hosts", "--profile", "lab"]],
+])("never follows a redirect that holds the tool's own credential: %s", async (_name, argv) => {
+  for (const [, link] of ownInLink) {
+    const { calls, transport } = fake({ status: 302, bodyText: "", location: `/api/v2.5/${link}` }, json({ count: 0, next: null, results: [] }));
+    const refused = JSON.stringify(await run(argv, transport));
+    expect(calls).toHaveLength(1);
+    expect(refused).toContain("DESTINATION_DENIED");
+    expect(refused).not.toContain("etic-token");
+  }
 });
 
 it("never follows a next link that holds a credential with a plus for its space", async () => {

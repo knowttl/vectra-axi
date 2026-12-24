@@ -215,7 +215,7 @@ function buildOperationUrl(
 // A credentialed request never leaves the profile's HTTPS origin, so a denied
 // destination fails before credential resolution and before any HTTP call.
 function assertDestination(profile: SelectedProfile, record: CapabilityOperation, url: URL, path: string): void {
-  if (url.protocol !== "https:" || url.origin !== profile.origin
+  if (url.protocol !== "https:" || url.origin !== profile.origin || url.username || url.password
     || !url.pathname.startsWith(versionPrefix(profile))) {
     throw new AxiError(`Refusing destination outside the profile origin for operation ${record.id}`, "DESTINATION_DENIED", [
       `Destinations must stay under ${profile.origin}${versionPrefix(profile)}; no credential was sent`,
@@ -537,6 +537,7 @@ export function createSession(args: {
           "The session follows at most 3 same-origin redirects; no credential was forwarded further",
         ]);
       }
+      assertRedirectClean(response.location, redactor);
       current = resolveLink(profile, record, path, current, response.location);
     }
   }
@@ -594,6 +595,7 @@ export function createSession(args: {
           "The session follows at most 3 same-origin redirects; no credential was forwarded further",
         ]);
       }
+      assertRedirectClean(response.location, redactor);
       assertRawLocation(response.location);
       try {
         current = new URL(response.location, current).href;
@@ -675,11 +677,30 @@ export function mutationAccepted(error: unknown): boolean {
 // Outside every operation, so the destination check refuses it.
 const REFUSED_LINK = "/***redacted***";
 
-// Whether a link holds the tool's own credential, as written or after a URL parser decodes its query.
+const LINK_DECODES = 10;
+
+// Whether any part of a link holds the tool's own credential, however many times it is percent-encoded.
+// A link that is still encoded after the last pass counts as holding it.
 function linkHoldsOwn(link: string, redactor: SecretRedactor): boolean {
-  let parts: string[] = [];
-  try { parts = [...new URL(link, "https://link.invalid").searchParams].flat(); } catch { /* An invalid link is refused later. */ }
-  return [link, ...parts].some((part) => redactor.holdsOwn(part));
+  const forms = [link];
+  try { forms.push(new URL(link, "https://link.invalid").href); } catch { /* An invalid link is refused later. */ }
+  return forms.some((form) => {
+    for (let text = form, pass = 0; pass <= LINK_DECODES; pass++) {
+      if (redactor.holdsOwn(text) || redactor.holdsOwn(text.replaceAll("+", " "))) return true;
+      const decoded = text.replace(/(?:%[0-9a-f]{2})+/gi, (run) => Buffer.from(run.replaceAll("%", ""), "hex").toString());
+      if (decoded === text) return false;
+      text = decoded;
+    }
+    return true;
+  });
+}
+
+function assertRedirectClean(location: string, redactor: SecretRedactor): void {
+  if (linkHoldsOwn(location, redactor)) {
+    throw new AxiError("Refusing a redirect that holds the tool's own credential", "DESTINATION_DENIED", [
+      "The server's Location header repeats the credential; the redirect was not followed",
+    ]);
+  }
 }
 
 const REASON_LIMIT = 500;
