@@ -89,8 +89,6 @@ it.each([
   ["a list without the operation", { writes: { allowWrites: true, operations: ["qux.host.note.add"] } }, {}, "OPERATION_NOT_WRITABLE", /outside the write scope/, false],
   ["an empty list", { writes: { operations: [] } }, {}, "WRITES_DISABLED", /writes.operations is empty/, false],
   ["a hosted run without a setting", {}, { VECTRA_AXI_HOSTED: "1" }, "WRITES_DISABLED", /hosted run/, false],
-  ["a hosted run with allowWrites but no list", { writes: { allowWrites: true } }, { VECTRA_AXI_HOSTED: "1" }, "WRITES_DISABLED", /hosted run/, false],
-  ["a hosted run with a list but no allowWrites", { writes: { operations: [operation] } }, { VECTRA_AXI_HOSTED: "true" }, "WRITES_DISABLED", /hosted run/, false],
   ["a hosted environment profile", {}, { ...environment, VECTRA_AXI_HOSTED: "1" }, "WRITES_DISABLED", /hosted run refuses writes from an environment profile/, true],
 ])("%s refuses the preview and the write before any change or journal", async (_name, settings, env, code, message, fromEnvironment) => {
   profile(settings);
@@ -113,6 +111,64 @@ it.each([
   profile(settings);
   for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
   expect(await run(["setup"], fake().transport)).toMatchObject({ profile: { writes } });
+});
+
+// 0.1.15 refused these, so a hosted run does too, whatever stands in front of the tool.
+it.each([
+  ["allowWrites but no list", { allowWrites: true }],
+  ["allowWrites false but no list", { allowWrites: false }],
+  ["a list but no allowWrites", { operations: [operation] }],
+  ["an empty list", { allowWrites: true, operations: [] }],
+  ["an empty setting", {}],
+])("a hosted run refuses the config for a read and a raw write when writes holds %s", async (_name, writes) => {
+  profile({ writes });
+  const read = ["host", "tag", "list", "--id", "7"], raw = ["api", "post", "detections/7/notes", "--body", "{}"];
+  vi.stubEnv("VECTRA_AXI_HOSTED", "1");
+  for (const argv of [read, raw, executeTagSet]) {
+    const { calls, transport } = fake();
+    expect(await run(argv, transport)).toMatchObject({ code: "CONFIG_INVALID", error: expect.stringContaining("Invalid profile configuration") });
+    expect(calls).toEqual([]);
+  }
+  vi.stubEnv("VECTRA_AXI_HOSTED", undefined);
+  expect(await run(["setup"], fake().transport)).toMatchObject({ profile: { name: "lab" } });
+});
+
+it.each([
+  ["detections/7"], ["/api/v2.5/detections/7"], ["detections??page=2"], ["detections%2f7"], ["https://fixture.invalid/api/v2.5/detections"], ["sensor_token"],
+  ["detections/7", "--query", "state=active"], ["detections/7", "--operation", "qux.detection.list"], ["--operation", "qux.detection.list", "detections/7"],
+])("a hosted run refuses the api get route %j %j %j before the config is read", async (...argv) => {
+  vi.stubEnv("VECTRA_AXI_HOSTED", "1");
+  for (const settings of [{}, { showSecrets: true }]) {
+    profile(settings);
+    const { calls, transport } = fake();
+    expect(await run(["api", "get", ...argv.filter((arg) => arg !== undefined)], transport))
+      .toMatchObject({ code: "VALIDATION_ERROR", error: expect.stringMatching(/^Unexpected argument: /) });
+    expect(calls).toEqual([]);
+  }
+});
+
+it("a hosted run offers api get by --operation only and still reads that way", async () => {
+  const direct = await run(["api", "get", "--help"], fake().transport, false);
+  expect(direct).toMatchObject({ arguments: { "<route>": expect.any(String) } });
+  vi.stubEnv("VECTRA_AXI_HOSTED", "1");
+  const hosted = await run(["api", "get", "--help"], fake().transport, false);
+  expect(hosted).not.toHaveProperty("arguments");
+  expect(JSON.stringify(hosted)).not.toMatch(/route>|any API path/);
+  expect(await run(["api", "get"], fake().transport)).toMatchObject({ error: "api get requires --operation <id>" });
+  for (const leaf of [["api", "post"], ["match", "enablement", "set"]]) {
+    expect(JSON.stringify(await run([...leaf, "--help"], fake().transport, false))).not.toMatch(/credential's role|optional write restrictions/);
+  }
+  profile();
+  const { calls, transport } = fake();
+  await run(["api", "get", "--operation", "qux.host.tag.list", "--path", "id=7"], transport);
+  expect(calls.map((call) => [call.method, call.url])).toEqual([["GET", "https://fixture.invalid/api/v2.5/tagging/host/7"]]);
+});
+
+it.each(["true", "false", undefined])("a hosted environment profile hides as 0.1.15 did when VECTRA_AXI_SHOW_SECRETS is %s", async (value) => {
+  for (const [name, setting] of Object.entries({ ...environment, VECTRA_AXI_HOSTED: "1", VECTRA_AXI_SHOW_SECRETS: value })) vi.stubEnv(name, setting);
+  const { transport } = fake({ status: 201, bodyText: JSON.stringify({ api_token: "S28x1", note: "uses S28x1" }) });
+  expect(await run(["api", "post", "detections/7/notes", "--body", "{}"], transport, false))
+    .toMatchObject({ response: { api_token: "***redacted***", note: "uses ***redacted***" } });
 });
 
 it("refuses an invalid hosted marker before any request", async () => {

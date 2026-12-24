@@ -213,8 +213,7 @@ export function createMutationCoordinator(args: {
     ? ["a hosted run refuses writes from an environment profile", "Hosted writes need a profile file with writes.allowWrites true and writes.operations"]
     : profile.writes?.allowWrites === false ? ["writes.allowWrites is false", access.hosted
       ? "Set writes.allowWrites true and list the operation in writes.operations" : "Remove writes.allowWrites or set it to true in the profile to allow writes"]
-    : access.operations?.length === 0 && profile.writes?.operations ? ["writes.operations is empty", access.hosted ? "Add the operation to writes.operations"
-      : "Add the operation to writes.operations, or remove the list to allow every write"]
+    : access.operations?.length === 0 && profile.writes?.operations ? ["writes.operations is empty", "Add the operation to writes.operations, or remove the list to allow every write"]
     : ["a hosted run needs writes.allowWrites true and writes.operations", "Set writes.allowWrites true and list the operation in writes.operations"];
   const sender = createMutationSender({ profile, configPath, redactor, transport });
 

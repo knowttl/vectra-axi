@@ -62,7 +62,6 @@ export type Session = {
   requestPath(url: string, signal?: AbortSignal): Promise<SessionResponse>;
   redactText(text: string): string;
   readonly showSecrets: boolean;
-  readonly legacySecrets: boolean;
 };
 
 const MAX_REDIRECTS = 3;
@@ -524,7 +523,8 @@ export function createSession(args: {
         const exportSettings = /^qux\.setting\.(syslog|kafka)\.show$/.test(operation);
         return { status: 200, body: exportSettings && (preview || !showSecrets) ? redactExportSettings(body, redactor, !preview)
           : redactor.payload(body, preview ? { hide: true, mark: false } : {}),
-          ...(typeof next === "string" ? { next: linkHoldsOwn(next, redactor) ? REFUSED_LINK : next } : {}),
+          // A legacy run follows the redacted link, as 0.1.15 did, so no printed cursor carries a hidden value.
+          ...(typeof next === "string" && linkHoldsOwn(next, redactor) ? { next: REFUSED_LINK } : typeof next === "string" && !legacySecrets ? { next } : {}),
           ...(exportSettings || operation.endsWith(".triage-rule.show") ? { bodyDigest: resourceDigest(body) } : {}) };
       }
       if (!response.location) {
@@ -564,7 +564,7 @@ export function createSession(args: {
   // redacted and export settings keep their stricter redaction.
   async function requestPath(url: string, signal?: AbortSignal): Promise<SessionResponse> {
     let current = url;
-    assertRawDestination(profile, new URL(current), "Raw API reads", showSecrets, legacySecrets);
+    assertRawDestination(profile, new URL(current), "Raw API reads", showSecrets);
     ensureActive(signal);
     let authorization: string;
     try {
@@ -576,7 +576,7 @@ export function createSession(args: {
     for (let hops = 0; ; hops++) {
       ensureActive(signal);
       const target = new URL(current);
-      assertRawDestination(profile, target, "Raw API reads", showSecrets, legacySecrets);
+      assertRawDestination(profile, target, "Raw API reads", showSecrets);
       const response = await sendRaw(profile, configPath, redactor, transport,
         { method: "GET", url: current, headers: { Authorization: authorization, Accept: "application/json" },
           ...(signal ? { signal } : {}) });
@@ -607,7 +607,7 @@ export function createSession(args: {
     }
   }
 
-  return { profile: snapshot, request, resolveContinuation, requestPath, redactText: (text) => redactor.text(text), showSecrets, legacySecrets,
+  return { profile: snapshot, request, resolveContinuation, requestPath, redactText: (text) => redactor.text(text), showSecrets,
     diagnosticsForError: (error) => redactor.responseDiagnostics.forError(error) };
 }
 

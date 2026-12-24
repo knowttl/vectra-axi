@@ -1,7 +1,7 @@
-import { createHash } from "node:crypto";
 import { AxiError } from "axi-sdk-js";
 import { z } from "zod";
 import { DEFAULT_COLLECTION_LIMIT } from "./collections.js";
+import { batchDigest } from "./event-feed.js";
 import type { SelectedProfile } from "./profiles.js";
 import { HEALTH_CHECKS, type Session } from "./session.js";
 
@@ -481,11 +481,7 @@ export async function runHealthEventList(
     checkpoint,
     remaining_count: remainingCount,
   };
-  const batchHash = createHash("sha256").update(JSON.stringify(events, (_key, value: unknown) => {
-    if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
-    const record = value as Record<string, unknown>;
-    return Object.fromEntries(Object.keys(record).sort().map((key) => [key, record[key]]));
-  })).digest("hex");
+  const batchHash = batchDigest(events);
   if (offset > events.length || (expectedBatchHash !== undefined && expectedBatchHash !== batchHash)) {
     throw new AxiError("Vectra health event feed changed since the cursor was issued",
       "RESPONSE_INVALID", ["Reissue health event list without --cursor to read the current batch"]);

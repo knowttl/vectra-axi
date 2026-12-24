@@ -78,6 +78,8 @@ export function rawAllowed(operation: CapabilityOperation): boolean {
 export function rawOperation(flags: ReadonlyMap<string, string | boolean>): CapabilityOperation {
   const raw = flags.get("operation");
   if (typeof raw !== "string" || !raw.trim()) {
+    if (envBoolean(HOSTED_ENV)) invalid("api get requires --operation <id>",
+      "Pass a reviewed operation ID, for example --operation qux.detection.list", "See docs/coverage.md for the allowlisted operations");
     invalid("api get requires a <route> argument or --operation <id>",
       "Pass an API path, for example vectra-axi api get /api/v2.5/detections --query state=active",
       "Or pass a reviewed operation ID, for example --operation qux.detection.list");
@@ -110,7 +112,7 @@ export function rawRoute(flags: ReadonlyMap<string, string | boolean>): RawRoute
 }
 
 async function runRouteGet(session: Session, route: RawRoute, full: boolean): Promise<LeafResult> {
-  const url = apiUrl(session.profile, route.path, route.rawQuery, "Raw API reads", session.showSecrets, session.legacySecrets);
+  const url = apiUrl(session.profile, route.path, route.rawQuery, "Raw API reads", session.showSecrets);
   const { body } = await session.requestPath(url);
   const request = { method: "GET", url: echoedApiUrl(session.profile, { text: session.redactText }, route.path, route.rawQuery) };
   const result = truncateValue(body, full);

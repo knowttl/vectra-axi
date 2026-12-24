@@ -24,8 +24,8 @@ An absent default file means unconfigured state; an invalid file or missing expl
 | `VECTRA_AXI_CONFIG` | Config path; overridden by `--config` |
 | `VECTRA_AXI_PROFILE` | Profile name; overridden by `--profile` |
 | `VECTRA_AXI_READ_ONLY` | `1` or `true` forces read-only for named and raw `api` writes. `0`, `false` or unset is off. Other values, including an empty string, fail closed with `CONFIG_INVALID`. Boolean values are case-insensitive. |
-| `VECTRA_AXI_SHOW_SECRETS` | `1` or `true` shows [secret values the API returns](writes.md#secrets-the-api-returns) for an environment profile. File profiles use `showSecrets: true`. Other values fail closed with `CONFIG_INVALID`. |
-| `VECTRA_AXI_HOSTED` | Set to `1` by a host such as Artium. Absent write and secret settings then keep writes off and secrets hidden, as before this release. Other values fail closed with `CONFIG_INVALID`. |
+| `VECTRA_AXI_SHOW_SECRETS` | `1` or `true` shows [secret values the API returns](writes.md#secrets-the-api-returns) for an environment profile. File profiles use `showSecrets: true`. It has no effect in a hosted run. Other values fail closed with `CONFIG_INVALID`. |
+| `VECTRA_AXI_HOSTED` | Set to `1` by a host such as Artium. Absent write and secret settings then keep writes off and secrets hidden, as before this release, a partial `writes` setting is refused and `api get` takes no `<route>`. Other values fail closed with `CONFIG_INVALID`. |
 | `VECTRA_AXI_WRITE_LOG` | Named write journal path; defaults to `writes.log` in the state directory |
 | `VECTRA_AXI_TOKEN` | Default token SecretRef and env profile token |
 | `VECTRA_AXI_CLIENT_SECRET` | Default clientSecret SecretRef and env profile OAuth secret |

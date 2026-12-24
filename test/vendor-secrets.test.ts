@@ -101,27 +101,27 @@ const hostedRead = { password: "vendor-password", access_key: 4242, client_id: "
   scanner: { scanner_key: "vendor-scanner-key", linking_key: "vendor-linking-key", client_id: "vendor-scanner-client" } };
 const hostedWrite = { id: 9, api_key: "vendor-write-key", echo: "caller-input-secret" };
 it.each([
-  ["no setting", {}, { password: HIDDEN, access_key: 4242, client_id: HIDDEN, api_key: HIDDEN, note: `ordinary AccountKey=${HIDDEN}`,
+  ["no setting", {}, { password: HIDDEN, access_key: 4242, client_id: "vendor-client", api_key: "", note: `ordinary AccountKey=${HIDDEN}`,
     otp: 123456, webhook_secret: 5, scanner: hostedRead.scanner }, 0,
     { id: 9, api_key: "vendor-write-key", echo: "caller-input-secret" }, "Refusing sensitive Vectra route"],
-  ["showSecrets false", { showSecrets: false }, { password: HIDDEN, access_key: HIDDEN, client_id: HIDDEN, api_key: "", note: `ordinary AccountKey=${HIDDEN}`,
+  ["showSecrets false", { showSecrets: false }, { password: HIDDEN, access_key: HIDDEN, client_id: "vendor-client", api_key: "", note: `ordinary AccountKey=${HIDDEN}`,
     otp: HIDDEN, webhook_secret: HIDDEN,
-    scanner: { scanner_key: HIDDEN, linking_key: HIDDEN, client_id: HIDDEN } }, 1,
+    scanner: { scanner_key: HIDDEN, linking_key: HIDDEN, client_id: "vendor-scanner-client" } }, 1,
     { id: 9, api_key: HIDDEN, echo: HIDDEN }, "Refusing a route that returns secrets while secrets are hidden"],
   ["showSecrets true", { showSecrets: true }, hostedRead, 0,
     { id: 9, api_key: "vendor-write-key", echo: HIDDEN }, undefined],
 ] as const)("a hosted run with %s prints raw reads, raw write results and refusals as the table says", async (_, settings, read, notice, write, refusal) => {
   vi.stubEnv("VECTRA_AXI_HOSTED", "1");
-  profiles({ ...settings, writes: { allowWrites: true, operations: [] } });
-  const output = await run(["api", "get", "settings/future", "--profile", "lab"], fake(json(hostedRead)).transport);
-  expect(output.result).toEqual(read);
+  profiles({ ...settings, writes: { allowWrites: true, operations: ["qux.detection.note.add"] } });
+  const output = await run(["api", "get", "--operation", "qux.detection.show", "--path", "id=7", "--profile", "lab"], fake(json({ id: 7, summary: hostedRead })).transport);
+  expect((output.result as { summary: unknown }).summary).toEqual(read);
   expect(notices(output)).toHaveLength(notice);
   const written = await run(["api", "post", "detections/7/notes", "--body", '{"password":"caller-input-secret"}', "--profile", "lab"],
     fake(json(hostedWrite)).transport);
   expect(written.response).toEqual(write);
-  const secretRoute = await run(["api", "get", "sensor_token", "--profile", "lab"], fake(json({ token: "vendor-sensor-token" })).transport);
+  const secretRoute = await run(["api", "post", "sensor_token", "--profile", "lab"], fake(json({ token: "vendor-sensor-token" })).transport);
   if (refusal) expect(secretRoute).toMatchObject({ code: "OPERATION_BLOCKED", error: refusal });
-  else expect(secretRoute).toMatchObject({ result: { token: "vendor-sensor-token" } });
+  else expect(secretRoute).toMatchObject({ response: { token: "vendor-sensor-token" } });
 });
 
 it("gives no notice when only empty or null values sit under secret fields", async () => {
@@ -152,7 +152,7 @@ it.each([
     .toMatchObject({ code: "OPERATION_BLOCKED", help: expect.arrayContaining([expect.stringContaining("showSecrets: true")]) });
   expect(hidden.calls).toEqual([]);
   vi.stubEnv("VECTRA_AXI_HOSTED", "1");
-  expect(await run(["api", "get", path, "--profile", "lab"], fake().transport)).toMatchObject({ code: "OPERATION_BLOCKED" });
+  expect(await run(["api", "post", path, "--profile", "lab"], fake().transport)).toMatchObject({ code: "OPERATION_BLOCKED" });
   vi.stubEnv("VECTRA_AXI_HOSTED", undefined);
   profiles({ showSecrets: true });
   const shown = fake(json({ token: "vendor-sensor-token" }));
@@ -365,7 +365,7 @@ it("follows the switch in error texts that carry the vendor's reason", async () 
 
 it.each([401, 403])("keeps the vendor's reason out of a hosted HTTP %s refusal without the switch", async (status) => {
   vi.stubEnv("VECTRA_AXI_HOSTED", "1");
-  profiles({ writes: { allowWrites: true } });
+  profiles({ writes: { allowWrites: true, operations: ["qux.detection.note.add"] } });
   const output = await run(["api", "post", "detections/7/notes", "--body", "{}", "--profile", "lab"],
     fake({ status, bodyText: JSON.stringify({ detail: "Bad creds token=vendor-err-token" }) }).transport);
   expect(output).toMatchObject({ error: `The API refused the write with HTTP ${status} and nothing was changed` });
@@ -547,7 +547,7 @@ const directShown = { ...secretNamedBody, api_token: HIDDEN, webhookSecret: HIDD
   nested: { config: { x_auth_token: HIDDEN } }, list: [{ apiKey: HIDDEN }], summary: `echo ${HIDDEN} and short` };
 // 0.1.15 hid every string under a name with token, secret, password or authorization in it, also inside other text.
 const hostedShown = { ...secretNamedBody, api_token: HIDDEN, webhookSecret: HIDDEN, smtp_password: HIDDEN,
-  nested: { config: { x_auth_token: HIDDEN } }, summary: `echo ${HIDDEN} and short`,
+  nested: { config: { x_auth_token: HIDDEN } }, summary: `echo ${HIDDEN} and ${HIDDEN}`,
   password_last_set: HIDDEN, token_type: HIDDEN, next_page_token: HIDDEN, secret_name: HIDDEN };
 
 it("hides every secret-named field at any depth in a named read, and its echo in other text, with one notice", async () => {
@@ -572,7 +572,7 @@ it("hides a secret-named field's value in the vendor's reason for a refused writ
 
 it("hides in a hosted run everything 0.1.15 hid by name, in named reads and raw write answers, without a notice", async () => {
   vi.stubEnv("VECTRA_AXI_HOSTED", "1");
-  profiles({ writes: { allowWrites: true, operations: [] } });
+  profiles({ writes: { allowWrites: true, operations: ["qux.detection.note.add"] } });
   const read = await run(["host", "show", "--id", "19", "--full", "--profile", "lab"], fake(json(secretNamedBody)).transport);
   expect(read.host).toEqual(hostedShown);
   expect(notices(read)).toHaveLength(0);
@@ -612,15 +612,13 @@ it("hides one-time codes in camel case and keeps result codes readable", async (
   expect(output.host).toEqual({ id: 19, userOtp: HIDDEN, userTOTP: HIDDEN, user_otp: HIDDEN, ...results });
 });
 
-it.each([["direct", undefined, { api_token: "page_size=100" }], ["hosted", "1", { password_last_set: "page_size=100" }]] as const)(
-  "follows the vendor's own next link in a %s run when a hidden value stands in it", async (_name, hosted, field) => {
-    vi.stubEnv("VECTRA_AXI_HOSTED", hosted);
-    const next = "https://fixture.invalid/api/v2.5/hosts?page=2&page_size=100";
-    const { calls, transport } = fake(json({ count: 2, next, results: [{ id: 1, name: "h1", ...field }] }), json({ count: 2, next: null, results: [{ id: 2, name: "h2" }] }));
-    const output = await run(["host", "list", "--limit", "2", "--profile", "lab"], transport);
-    expect(calls.map(({ url }) => url)[1]).toBe(next);
-    expect(output.code).toBeUndefined();
-  });
+it("follows the vendor's own next link in a direct run when a hidden value stands in it", async () => {
+  const next = "https://fixture.invalid/api/v2.5/hosts?page=2&page_size=100";
+  const { calls, transport } = fake(json({ count: 2, next, results: [{ id: 1, name: "h1", api_token: "page_size=100" }] }), json({ count: 2, next: null, results: [{ id: 2, name: "h2" }] }));
+  const output = await run(["host", "list", "--limit", "2", "--profile", "lab"], transport);
+  expect(calls.map(({ url }) => url)[1]).toBe(next);
+  expect(output.code).toBeUndefined();
+});
 
 const ownInLink: [string, string][] = [
   ["as written", "hosts?page=synthetic-token"],
