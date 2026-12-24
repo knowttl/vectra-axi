@@ -677,6 +677,7 @@ function vendorReason(bodyText: string, redactor: SecretRedactor): string | unde
   if (redactor.legacy) return undefined;
   let body: unknown;
   try { body = JSON.parse(bodyText); } catch { return undefined; }
+  redactor.notificationSecrets(body, false, !redactor.showSecrets, true);
   const record = body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
   const reason = typeof body === "string" ? body
     : ["detail", "error_description", "message", "error", "_meta"].map((key) => record[key])

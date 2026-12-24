@@ -174,10 +174,14 @@ Listing an operation does not implement or authorize an unsupported route.
 Secret values in answers, write results and error texts are shown as `***redacted***` by default, with one help line naming the setting that shows them.
 Set `showSecrets: true` in the profile, or `VECTRA_AXI_SHOW_SECRETS=true` for an environment profile, to show them as the API returns them.
 This covers credential-named fields in raw reads, notification webhook URLs and tokens, syslog and Kafka export secrets, and raw reads of `/api/v2.5/sensor_token` and `/api/v2.5/settings/aws_connectors`, which are refused before sending while secrets are hidden.
+In named reads, write results, previews and error texts, a field whose name ends in a secret word, such as `api_token`, `webhookSecret`, `smtp_password` or `passcode`, is hidden at any depth.
+A hidden value of 8 or more characters is hidden wherever else it appears in the same output too.
+Paging cursors such as `next_page_token` and fields that only mention a secret, such as `token_type`, `secret_name` or `password_last_set`, stay readable.
 A number is hidden only under a credential name that ends in a secret word, such as `smtp_password` or `signing_key`, so counts like `token_count` stay readable, and booleans like `has_token` always stay readable.
 Private key blocks and JWTs stay hidden even with `showSecrets: true`.
 Write previews and the caller's own echoed input stay hidden either way.
-In a hosted run (`VECTRA_AXI_HOSTED=1`) without `showSecrets`, every answer, write result and refusal is printed exactly as before this setting existed, without the help line.
+In a hosted run (`VECTRA_AXI_HOSTED=1`) without `showSecrets`, every answer, write result and refusal is printed as before this setting existed, without the help line.
+There every string under a field name that contains `token`, `secret`, `password` or `authorization` is hidden at any depth, as in 0.1.15, and so is each echo of such a value of 8 or more characters.
 In a hosted run `showSecrets: false` follows the rules above, and `showSecrets: true` shows the values.
 The profile's own token, client secret, Basic pair and access tokens are never shown, in plain, URL-encoded, JSON-escaped, base64 or base64url form, and the token exchange route stays refused on every surface.
 

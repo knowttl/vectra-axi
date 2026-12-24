@@ -16,6 +16,8 @@ export const SHOW_SECRETS_HINT = "Secret values the API returned are shown as **
 const EXPORT_SETTING_FIELD = /password|passwd|pass.?phrase|secret|token|credential|key|cert|auth|url|jaas|connection.?string|cookie|bearer|jwt|sasl/i;
 // A hosted run without showSecrets keeps exactly these earlier rules.
 const MAIN_PAYLOAD_FIELD = /^(?:password|secret|client[_-]?secret|token|access[_-]?token|refresh[_-]?token|authorization|private[_-]?key|accountkey|sas[_-]?token)$/i;
+// Every string under such a name, at any depth of an answer.
+const MAIN_SECRET_FIELD = /token|secret|password|authorization/i;
 const PAYLOAD_FIELD = /^(?:password|passwd|pass[_-]?phrase|passcode|t?otp|one[_-]?time[_-]?code|mfa[_-]?code|verification[_-]?code|secret|client[_-]?secret|token|tokens|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|bearer[_-]?token|authorization|private[_-]?key|api[_-]?key|scanner[_-]?key|linking[_-]?key|accountkey|sas[_-]?token)$/i;
 // Raw reads hide every value whose field name marks it as a credential.
 const MAIN_CREDENTIAL_FIELD = /password|passwd|pass.?phrase|secret|token|api.?key|access.?key|private.?key|credential|authorization|connection.?string|accountkey|sas.?token|cookie|webhook.?url|jaas|hmac.?key|signing.?key|bearer|jwt|(?:^|[_-])(?:cert|certificate|pem)$/i;
@@ -25,7 +27,12 @@ const CREDENTIAL_FIELD = /password|passwd|pass.?phrase|passcode|(?:^|[_-])t?otp$
 // A number is hidden only under a credential name that ends in a secret word,
 // so counts such as token_count or api_key_count stay readable. Booleans are
 // flags and always stay readable.
-const SECRET_END = /(?:password|passwd|pass[_-]?phrase|passcode|secret|token|key|otp|code)$/i;
+const SECRET_END = /(?:password|passwd|pass[_-]?phrase|passcode|secret|token|key|otp|code|authorization)$/i;
+// A paging cursor is not a credential, whatever its name ends in.
+const PAGE_TOKEN = /page[_-]?token$/i;
+// A field whose name says it holds a secret: a credential name whose last word is a secret word.
+const secretNamed = (key: string, child: unknown): boolean => (typeof child === "string" || typeof child === "number")
+  && CREDENTIAL_FIELD.test(key) && SECRET_END.test(key) && !PAGE_TOKEN.test(key);
 const KEY_CONTEXT = /scanner|linking/i;
 const CREDENTIALS_OBJECT = /^credentials?$/i;
 // Secrets inside text and URLs. Each pattern starts at a literal, so every scan is linear.
@@ -220,8 +227,9 @@ export class SecretRedactor {
     return this.notificationStates.get(id);
   }
 
-  // Webhook URLs and destination parameters. The caller's own input is
-  // always registered, and returned vendor values only while secrets are hidden.
+  // Webhook URLs, destination parameters and every secret-named field. The
+  // caller's own input is always registered, and returned vendor values only
+  // while secrets are hidden.
   notificationSecrets(value: unknown, inParams = false, register = true, mark = false): void {
     if (!value || typeof value !== "object") return;
     const record = value as Record<string, unknown>;
@@ -247,7 +255,7 @@ export class SecretRedactor {
           } catch { /* Malformed webhook URLs are still registered in full. */ }
         }
       }
-      if (inParams && /token|secret|password|authorization/i.test(key) && typeof child === "string") keep(child);
+      if (typeof child === "string" && (this.legacy ? MAIN_SECRET_FIELD.test(key) : inParams && MAIN_SECRET_FIELD.test(key) || secretNamed(key, child))) keep(child);
       this.notificationSecrets(child, inParams || key === "destination_params", register, mark);
     }
   }
@@ -331,7 +339,9 @@ export class SecretRedactor {
     }
     if (Array.isArray(value)) return value.map((child) => this.vendorPayload(child, hide, mark));
     // The added names hide only a value that is present, as the earlier names never needed to.
-    const secret = (key: string, child: unknown) => MAIN_PAYLOAD_FIELD.test(key) || !this.legacy && PAYLOAD_FIELD.test(key) && present(child);
+    // A hosted run without showSecrets hides every string 0.1.15 hid by its name.
+    const secret = (key: string, child: unknown) => MAIN_PAYLOAD_FIELD.test(key) || present(child) && (this.legacy
+      ? typeof child === "string" && MAIN_SECRET_FIELD.test(key) : PAYLOAD_FIELD.test(key) || secretNamed(key, child));
     if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, child]) => [this.text(key),
       hide && secret(key, child) ? this.hide(child, mark) : this.vendorPayload(child, hide, mark)]));
     return value;

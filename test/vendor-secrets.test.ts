@@ -535,3 +535,55 @@ it("hides numbers under compound secret names and one-time codes, and keeps coun
     token_count: 5, password_attacks: 3, api_key_count: 2, has_token: true, mfa_enabled: false });
   expect(notices(output)).toHaveLength(1);
 });
+
+// A field whose name says it holds a secret, at any depth, beside fields
+// whose names only mention one.
+const secretNamedBody = { id: 19, name: "web-01", api_token: "vendor-api-token-1", webhookSecret: "vendor-webhook-1", smtp_password: "short",
+  passcode: 482913, nested: { config: { x_auth_token: "vendor-nested-token" } }, list: [{ apiKey: "vendor-list-key-1" }],
+  summary: "echo vendor-api-token-1 and short",
+  password_last_set: "2026-01-01", token_type: "Bearer", token_count: 3, next_page_token: "page-2-cursor", secret_name: "ordinary-name",
+  key: "plain-key", detection_key: "det-1", is_token: true, token_expiry: null };
+const directShown = { ...secretNamedBody, api_token: HIDDEN, webhookSecret: HIDDEN, smtp_password: HIDDEN, passcode: HIDDEN,
+  nested: { config: { x_auth_token: HIDDEN } }, list: [{ apiKey: HIDDEN }], summary: `echo ${HIDDEN} and short` };
+// 0.1.15 hid every string under a name with token, secret, password or authorization in it, also inside other text.
+const hostedShown = { ...secretNamedBody, api_token: HIDDEN, webhookSecret: HIDDEN, smtp_password: HIDDEN,
+  nested: { config: { x_auth_token: HIDDEN } }, summary: `echo ${HIDDEN} and short`,
+  password_last_set: HIDDEN, token_type: HIDDEN, next_page_token: HIDDEN, secret_name: HIDDEN };
+
+it("hides every secret-named field at any depth in a named read, and its echo in other text, with one notice", async () => {
+  const output = await run(["host", "show", "--id", "19", "--full", "--profile", "lab"], fake(json(secretNamedBody)).transport);
+  expect(output.host).toEqual(directShown);
+  expect(notices(output)).toHaveLength(1);
+});
+
+it("hides secret-named fields in a write answer and a preview", async () => {
+  const written = await run(["api", "post", "hosts/19/notes", "--body", "{}", "--profile", "lab"], fake(json(secretNamedBody)).transport);
+  expect(JSON.stringify(written)).not.toMatch(/vendor-api-token-1|vendor-webhook-1|vendor-nested-token|vendor-list-key-1|482913|"short"/);
+  expect(notices(written)).toHaveLength(1);
+  const redactor = new SecretRedactor();
+  expect(redactor.finish(redactor.payload(secretNamedBody, { hide: true, mark: false })).value).toEqual(directShown);
+});
+
+it("hides a secret-named field's value in the vendor's reason for a refused write", async () => {
+  const reason = { status: 403, bodyText: JSON.stringify({ detail: "Denied: vendor-error-token-1 is revoked", api_token: "vendor-error-token-1" }) };
+  const output = await run(["api", "post", "detections/7/notes", "--body", "{}", "--profile", "lab"], fake(reason).transport);
+  expect(output).toMatchObject({ code: "ACCESS_DENIED", error: `The API refused the write with HTTP 403 and nothing was changed: Denied: ${HIDDEN} is revoked` });
+});
+
+it("hides in a hosted run everything 0.1.15 hid by name, in named reads and raw write answers, without a notice", async () => {
+  vi.stubEnv("VECTRA_AXI_HOSTED", "1");
+  profiles({ writes: { allowWrites: true, operations: [] } });
+  const read = await run(["host", "show", "--id", "19", "--full", "--profile", "lab"], fake(json(secretNamedBody)).transport);
+  expect(read.host).toEqual(hostedShown);
+  expect(notices(read)).toHaveLength(0);
+  const written = await run(["api", "post", "hosts/19/notes", "--body", "{}", "--profile", "lab"], fake(json(secretNamedBody)).transport);
+  expect(written.response).toEqual(hostedShown);
+  expect(notices(written)).toHaveLength(0);
+});
+
+it("shows secret-named fields with showSecrets on, and never the tool's own credential", async () => {
+  profiles({ showSecrets: true });
+  const output = await run(["host", "show", "--id", "19", "--full", "--profile", "lab"],
+    fake(json({ ...secretNamedBody, own: "synthetic-token" })).transport);
+  expect(output.host).toEqual({ ...secretNamedBody, own: HIDDEN });
+});
