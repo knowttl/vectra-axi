@@ -389,7 +389,7 @@ it("refuses edits in a hosted run without a write setting", async () => {
   await expect(run(["detection", "note", "edit", "--id", "42", "--note-id", "1",
     "--note", "synthetic replacement", "--execute", "--confirm", "detection 42 note 1"], "detection"))
     .rejects.toMatchObject({ code: "WRITES_DISABLED" });
-  expect(seen.some((call) => call.method !== "GET")).toBe(false);
+  expect(seen).toEqual([]);
   expect(() => readFileSync(auditPath, "utf8")).toThrow();
 });
 

@@ -116,6 +116,27 @@ it("refuses operations outside the configured scope", async () => {
   expect(transport).not.toHaveBeenCalled();
 });
 
+it("refuses before reading the current state, so nothing at all is sent", async () => {
+  const transport = vi.fn<RawTransport>().mockResolvedValue(ok({ id: 1 }));
+  const read = vi.fn(readState);
+  const { coordinator: writes } = coordinator({ transport });
+  await expect(writes.execute({ ...mutation, operation: "qux.other.write" }, { execute: true, readState: read }))
+    .rejects.toMatchObject({ suggestions: expect.arrayContaining(["No credential was used and no request was sent"]) });
+  expect(read).not.toHaveBeenCalled();
+});
+
+it("never suggests removing the operations list in a hosted run", async () => {
+  vi.stubEnv("VECTRA_AXI_HOSTED", "1");
+  const transport = vi.fn<RawTransport>().mockResolvedValue(ok({ id: 1 }));
+  for (const writesSetting of [{ allowWrites: true, operations: ["qux.fixture.write"] }, { allowWrites: true, operations: [] }, { allowWrites: false }]) {
+    const { coordinator: writes } = coordinator({ profile: selected({ ...unsetProfile, writes: writesSetting }), transport });
+    const refused = await writes.execute({ ...mutation, operation: "qux.other.write" }, { execute: true, readState }).catch((error: unknown) => error);
+    expect(refused).toMatchObject({ suggestions: expect.any(Array) });
+    expect((refused as { suggestions: string[] }).suggestions.join(" ")).not.toMatch(/remove the list|Remove writes.allowWrites/i);
+  }
+  expect(transport).not.toHaveBeenCalled();
+});
+
 it("uses the environment-selected profile's own scope", async () => {
   writeFileSync(configPath, JSON.stringify({ profiles: { lab: enabledProfile, other: disabledProfile } }));
   vi.stubEnv("VECTRA_AXI_PROFILE", "other");

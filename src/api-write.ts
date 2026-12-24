@@ -124,6 +124,6 @@ export async function runApiWrite(args: {
     profile: profile.name,
     request: { method: request.method, url: echoedApiUrl(profile, redactor, request.path, request.rawQuery) },
     status: response.status,
-    response: response.body,
+    response: redactor.credentialFields(response.body),
   };
 }

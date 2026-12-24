@@ -227,7 +227,7 @@ It needs no `writes.operations` entry, `--execute`, `--confirm` or journal, and 
 See [configuration](configuration.md#paths-and-selection) for accepted values and how invalid values fail closed.
 Destinations stay on the profile origin under the versioned API root.
 Paths outside the profile's versioned API root, including the unversioned `/oauth2/token` path, are refused with `DESTINATION_DENIED`.
-The versioned QUX OAuth token route (`/api/v2.5/oauth2/token`) is refused with `OPERATION_BLOCKED`, including percent-encoded spellings and a segment suffix after a dot or comma.
+The versioned QUX OAuth token route (`/api/v2.5/oauth2/token`) is refused with `OPERATION_BLOCKED`, including percent-encoded spellings and a segment suffix after a dot, a comma or white space.
 Routes that return vendor secrets are refused the same way while secrets are hidden.
 Use a path with no query string, fragment, empty interior segment, `.` or `..` segment, or encoded `/` or `\\`.
 The request sends query names and values using standard form decoding and serialization.

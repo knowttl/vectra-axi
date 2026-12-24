@@ -86,7 +86,9 @@ it.each(["qux", "rux"])("redacts %s credentials inside assignment details", asyn
   const respond = () => ({ status: 200, bodyText: JSON.stringify(detection(42, { assigned_to: assigned })) });
   const owned = kind === "rux" ? cloudSession(cloudFixture(respond)) : session(async () => respond());
   const shown = await runDetectionShow(owned, flags(["detection", "show", "--id", "42", "--full"]));
-  expect(shown.output.assigned_to).toEqual({ username: "analyst@example.test", token: "***redacted***", detail: "***redacted***" });
+  // The CLI turns each hidden vendor value into the placeholder at print time.
+  const printed = JSON.parse(JSON.stringify(shown.output.assigned_to).replace(/\uF8FF[^\uF8FF]*\uF8FF/g, "***redacted***"));
+  expect(printed).toEqual({ username: "analyst@example.test", token: "***redacted***", detail: "***redacted***" });
 });
 
 it.each(["qux", "rux"])("preserves %s timeline and target details with --full", async (kind) => {

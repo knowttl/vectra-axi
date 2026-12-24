@@ -35,7 +35,7 @@ export function rawRecord(operation: string): CapabilityOperation {
   }
   if (record.disposition === "blocked") {
     throw new AxiError(`Refusing sensitive Vectra route: ${operation}`, "OPERATION_BLOCKED", [
-      "Credential, token and secret routes stay blocked on every surface, including raw reads",
+      "The tool's own credential and token routes stay blocked on every surface. Raw reads of routes that return vendor secrets need showSecrets: true",
     ]);
   }
   if (record.disposition !== "named") {

@@ -38,7 +38,7 @@ import { noteEntryId, runNoteDelete, runNoteEdit } from "./note-edit.js";
 import { configPath, envProfile, loadConfig, profileAccess, selectProfile, writePosture } from "./profiles.js";
 import { SKILL_HINT_LINE, needsSkillHint } from "./skill-hint.js";
 import { authStatus } from "./auth.js";
-import { SecretRedactor } from "./redact.js";
+import { SecretRedactor, SHOW_SECRETS_HINT } from "./redact.js";
 import { createSession, nodeTransport, type RawTransport } from "./session.js";
 import { runTagBulk, type BulkTagAction } from "./tags-bulk.js";
 import { runTagSet } from "./tags.js";
@@ -83,7 +83,7 @@ export async function main(argv = process.argv.slice(2), transport: RawTransport
   redactor.addCredential(process.env.VECTRA_AXI_TOKEN);
   redactor.addCredential(process.env.VECTRA_AXI_CLIENT_SECRET);
   const stdout = {
-    write: (chunk: string) => process.stdout.write(redactor.text(chunk)),
+    write: (chunk: string) => process.stdout.write(redactor.finishText(redactor.text(chunk))),
     on: process.stdout.on.bind(process.stdout),
   };
   await runAxiCli({
@@ -298,10 +298,10 @@ export async function main(argv = process.argv.slice(2), transport: RawTransport
 
   // One showSecrets notice, only when the output holds a hidden vendor value.
   function withNotice<T extends object>(output: T): T {
-    const notice = redactor.notice(output);
-    if (!notice) return output;
-    const help = (output as { help?: unknown }).help;
-    return Object.assign(output, { help: [...(Array.isArray(help) ? help : []), notice] });
+    const { value, hidden } = redactor.finish(output);
+    if (!hidden) return value;
+    const help = (value as { help?: unknown }).help;
+    return Object.assign(value, { help: [...(Array.isArray(help) ? help : []), SHOW_SECRETS_HINT] });
   }
 
   // Await async failures before applying the synchronous redactor boundary,

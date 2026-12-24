@@ -295,6 +295,17 @@ it("reports a server rejection per target without claiming the rest", async () =
   ]);
 });
 
+it("never says nothing was changed after an earlier target with an unknown outcome", async () => {
+  const seen: Seen[] = [];
+  const { run } = harness({ transport: bulkTransport(new Map([[7, ["a"]], [8, ["a"]]]), seen,
+    { patchThrows: new Map([[7, new Error("socket timed out")]]), patchStatus: new Map([[8, 403]]) }) });
+  const result = await run(["host", "tag", "bulk-set", "--ids", "7,8", "--tags", "b",
+    "--execute", "--confirm", "2 targets: host 7, host 8"], "host", "bulk-set");
+  const rows = (result.output as { results: Record<string, unknown>[] }).results;
+  expect(rows.map((row) => [row.id, row.outcome])).toEqual([[7, "unknown"], [8, "failed"]]);
+  expect(rows[1]!.error).toBe("tag bulk-set for host 8 was rejected with status 403");
+});
+
 it("surfaces a denied preview read before any send", async () => {
   const seen: Seen[] = [];
   const { run } = harness({ transport: bulkTransport(new Map([[7, ["a"]], [8, ["a"]]]), seen,
@@ -494,6 +505,7 @@ it.each([
   await expect(run(["host", "tag", "bulk-set", "--ids", "7", "--tags", "reviewed", "--execute", ...confirm], "host", "bulk-set"))
     .rejects.toMatchObject({ code });
   expect(seen.some((call) => call.method === "PATCH")).toBe(false);
+  if (code === "WRITES_DISABLED" || code === "OPERATION_NOT_WRITABLE") expect(seen).toEqual([]);
 });
 
 it.each([

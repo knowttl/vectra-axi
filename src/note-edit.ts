@@ -182,11 +182,12 @@ export async function runNoteEdit(
     ]);
   }
   const owner = target(kind, id, noteId);
-  // The routing read runs before the coordinator: an edit needs the
-  // current text for its before/after preview, so a missing note is
+  // The routing read runs after the write gates but before the preview: an
+  // edit needs the current text for its before/after preview, so a missing note is
   // refused before any preview rather than sent blind. The coordinator's
   // preview read reuses it, and the pre-send re-read repeats it for the
   // conflict check.
+  coordinator.gate([{ operation: operation(session, kind, "edit"), method: "PATCH" }]);
   const routed = findNote(await readNoteEntries(session, kind, id), noteId);
   if (routed === null) missingNote(session, flags, kind, id, noteId);
   const definition: MutationDefinition = {

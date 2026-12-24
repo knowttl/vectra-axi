@@ -224,6 +224,7 @@ describe.each(["host", "account"] as const)("RUX %s assignment set", (kind) => {
       transport: assignmentTransport({ assignments: () => [], seen }) });
     await expect(run([...argv, "--user", "3", ...flags])).rejects.toMatchObject({ code });
     expect(sends(seen)).toEqual([]);
+    if (code === "WRITES_DISABLED" || code === "OPERATION_NOT_WRITABLE") expect(seen).toEqual([]);
     expect(() => readFileSync(auditPath, "utf8")).toThrow();
   });
 
@@ -544,8 +545,10 @@ it("refuses operations outside the configured scope", async () => {
   const { run } = harness({ profile,
     transport: assignmentTransport({ assignments: () => [openHost], seen }) });
   await expect(run(["assignment", "set", "--host", "7", "--user", "3",
-    "--execute", "--confirm", "host 7"])).rejects.toMatchObject({ code: "OPERATION_NOT_WRITABLE" });
+    "--execute", "--confirm", "host 7"])).rejects.toMatchObject({ code: "OPERATION_NOT_WRITABLE",
+    suggestions: expect.arrayContaining(["No write request was sent"]) });
   expect(sends(seen)).toEqual([]);
+  expect(seen.length).toBeGreaterThan(0);
 });
 
 it("records intent and outcome in the journal on success", async () => {

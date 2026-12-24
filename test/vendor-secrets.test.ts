@@ -135,7 +135,7 @@ it.each([
 });
 
 it.each([
-  "/api/v2.5/oauth2/token", "/api/v2.5/oauth2/token.", "/api/v2.5/oauth2/token,", "/api/v2.5/oauth2/token.json", "/api/v2.5/OAuth2/Token",
+  "/api/v2.5/oauth2/token", "/api/v2.5/oauth2/token.", "/api/v2.5/oauth2/token,", "/api/v2.5/oauth2/token.json", "/api/v2.5/OAuth2/Token", "/api/v2.5/oauth2/token%20",
 ])("refuses the tool's own token route %s even with showSecrets on", async (path) => {
   profiles({ showSecrets: true });
   for (const argv of [["api", "get", path], ["api", "post", path, "--body", "{}"]]) {
@@ -164,6 +164,52 @@ it("never shows the tool's own credential or access token, also with showSecrets
       expect(text).not.toContain(core.replaceAll("+", "-").replaceAll("/", "_"));
     }
   }
+});
+
+it("hides URL-encoded and JSON-escaped base64 forms of the tool's own credential", async () => {
+  vi.stubEnv("CLOUD_SECRET", "synthetic?>?~secret?>?~");
+  profiles({ showSecrets: true });
+  const encoded = [0, 1, 2].map((pad) => Buffer.from(`${"x".repeat(pad)}synthetic?>?~secret?>?~tail`).toString("base64"));
+  const body = { echo: encoded.flatMap((text) => [encodeURIComponent(text), text.replaceAll("/", "\\/")]).join(" ") };
+  const output = await run(["api", "get", "settings/future", "--profile", "cloud"], fake(json(body)).transport);
+  const text = JSON.stringify(output.result);
+  for (const offset of [0, 1, 2]) {
+    const bytes = Buffer.from("synthetic?>?~secret?>?~");
+    const core = Buffer.concat([Buffer.alloc(offset), bytes]).toString("base64")
+      .slice(Math.ceil(offset * 8 / 6), Math.floor((offset + bytes.length) * 8 / 6));
+    expect(core).toMatch(/[+/]/);
+    expect(text).not.toContain(encodeURIComponent(core));
+    expect(text).not.toContain(JSON.stringify(core.replaceAll("/", "\\/")).slice(1, -1));
+  }
+  expect(notices(output)).toHaveLength(0);
+});
+
+it("hides a client ID paired with an empty secret field without a notice for the empty value", async () => {
+  const output = await run(["api", "get", "settings/future", "--profile", "lab"],
+    fake(json({ client_id: "vendor-client-id", api_key: "" }), json({ api_key: "" })).transport);
+  expect(output.result).toEqual({ client_id: HIDDEN, api_key: "" });
+  expect(notices(output)).toHaveLength(1);
+  const empty = await run(["api", "get", "settings/future", "--profile", "lab"], fake(json({ api_key: "" })).transport);
+  expect(empty.result).toEqual({ api_key: "" });
+  expect(notices(empty)).toHaveLength(0);
+});
+
+it("gives no notice when a hidden vendor value is dropped and the output holds the placeholder text", async () => {
+  for (const tag of [HIDDEN, "synthetic-token"]) {
+    const output = await run(["host", "tag", "list", "--id", "7", "--profile", "lab"],
+      fake(json({ tags: [tag], secret: "vendor-dropped-secret" })).transport);
+    expect(output).toMatchObject({ tags: [HIDDEN] });
+    expect(JSON.stringify(output)).not.toMatch(/vendor-dropped-secret|synthetic-token/);
+    expect(notices(output)).toHaveLength(0);
+  }
+});
+
+it("fails closed on an invalid VECTRA_AXI_SHOW_SECRETS value with a file profile too", async () => {
+  vi.stubEnv("VECTRA_AXI_SHOW_SECRETS", "yes");
+  const { calls, transport } = fake(json({ password: "vendor-password" }));
+  expect(await run(["api", "get", "settings/future", "--profile", "lab"], transport))
+    .toMatchObject({ code: "CONFIG_INVALID", error: "Invalid VECTRA_AXI_SHOW_SECRETS boolean" });
+  expect(calls).toEqual([]);
 });
 
 it("keeps private key blocks and JWTs hidden with showSecrets on", async () => {
@@ -207,6 +253,14 @@ it("follows the switch for syslog export settings read raw", async () => {
   expect((await run(["api", "get", "settings/syslog_config", "--profile", "lab"], fake(json(syslog)).transport)).result).toEqual(syslog);
 });
 
+it.each([
+  "settings/syslog_config.json", "settings/syslog_config.", "settings/syslog_config,", "settings/syslog_config%20",
+  "settings/kafka_config.json", "settings/kafka_config.", "settings/kafka_config,",
+])("hides export settings secrets read raw as %s while the switch is off", async (path) => {
+  const hidden = await run(["api", "get", path, "--profile", "lab"], fake(json(syslog)).transport);
+  expect(JSON.stringify(hidden)).not.toMatch(/vendor-tls-key|vendor-syslog-password/);
+});
+
 it("keeps hiding syslog secrets in the set preview with showSecrets on", async () => {
   profiles({ showSecrets: true });
   const file = join(scratch, "syslog.json");
@@ -226,6 +280,28 @@ it("follows the switch for write results and keeps the caller's own input hidden
   const shown = await run(["api", "post", "detections/7/notes", "--body", body, "--profile", "lab"],
     fake(json({ id: 9, secret: "vendor-returned-secret", echo: "caller-input-secret" })).transport);
   expect(shown.response).toEqual({ id: 9, secret: "vendor-returned-secret", echo: HIDDEN });
+});
+
+it("hides credential-named fields in a raw write answer while the switch is off", async () => {
+  const answer = () => json({ id: 9, api_key: "vendor-returned-api-key", client_id: "vendor-client-id" });
+  const hidden = await run(["api", "post", "detections/7/notes", "--body", "{}", "--profile", "lab"], fake(answer()).transport);
+  expect(hidden.response).toEqual({ id: 9, api_key: HIDDEN, client_id: HIDDEN });
+  expect(notices(hidden)).toHaveLength(1);
+  profiles({ showSecrets: true });
+  const shown = await run(["api", "post", "detections/7/notes", "--body", "{}", "--profile", "lab"], fake(answer()).transport);
+  expect(shown.response).toEqual({ id: 9, api_key: "vendor-returned-api-key", client_id: "vendor-client-id" });
+});
+
+it.each([false, true])("hides the caller's own notification secrets in a write preview without a notice (showSecrets %s)", async (showSecrets) => {
+  profiles({ showSecrets });
+  const file = join(scratch, "new-destination.json");
+  writeFileSync(file, JSON.stringify({ destination_type: "webhook", title: "new",
+    config: { destination_params: { url: "https://hooks.invalid/new", secret: "short" } } }));
+  const output = await run(["notification", "destination", "create", "--config-file", file, "--profile", "cloud"],
+    fake(json({ destinations: [] })).transport);
+  expect(output).toMatchObject({ operation: "rux.notification-destination.create",
+    after: { config: { destination_params: { secret: HIDDEN } } } });
+  expect(notices(output)).toHaveLength(0);
 });
 
 it("follows the switch in error texts that carry the vendor's reason", async () => {

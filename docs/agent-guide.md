@@ -104,7 +104,7 @@ Exit 0 means success, 1 runtime failure, and 2 usage failure.
 | `REQUEST_BUDGET_EXCEEDED`, `ROW_BUDGET_EXCEEDED`, `DEADLINE_EXCEEDED`, `BYTE_BUDGET_EXCEEDED` | Retain partial evidence, resume the returned cursor if present or narrow filters/window. |
 | `RESPONSE_INVALID`, `MALFORMED_RESPONSE` | Follow the [response diagnostics and read-back guidance](https://github.com/knowttl/vectra-axi/blob/main/docs/output.md#toon-output-behavior). |
 | `CONTINUATION_REPEATED` | Stop blind retries; inspect repeated pagination. |
-| `OPERATION_UNKNOWN`, `OPERATION_BLOCKED`, `DESTINATION_DENIED` | Check the deployment and path. The token route, every spelling of it and other hosts stay refused. Routes that return vendor secrets need `showSecrets: true` in the profile. |
+| `OPERATION_UNKNOWN`, `OPERATION_BLOCKED`, `DESTINATION_DENIED` | Check the deployment and path. The token route, every spelling of it and other hosts stay refused. Routes that return vendor secrets need `showSecrets: true` in the profile, or `VECTRA_AXI_SHOW_SECRETS=true` for an environment profile. |
 | `ACCESS_DENIED` | The credential's Vectra role refused the request. Report it, because an administrator decides the role. |
 
 ## State-changing commands

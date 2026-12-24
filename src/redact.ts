@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { AxiError } from "axi-sdk-js";
 import { ResponseDiagnostics } from "./response-diagnostics.js";
 
@@ -67,9 +67,11 @@ export class SecretRedactor {
   readonly responseDiagnostics = new ResponseDiagnostics(this, ["RESPONSE_INVALID", "MALFORMED_RESPONSE"]);
   readonly acceptedMutationDiagnostics: Record<string, unknown>[] = [];
   showSecrets = false;
-  vendorHidden = false;
-  private readonly secrets = new Set<string>();
-  private sorted: string[] | undefined;
+  // Stands for a hidden vendor value until output is printed. Vendor text
+  // cannot contain it, so the notice follows only real hidden values.
+  private readonly vendorMark = `\u{F8FF}${randomUUID()}\u{F8FF}`;
+  private readonly secrets = new Map<string, string>();
+  private sorted: [string, string][] | undefined;
   private readonly notificationStates = new Map<string, string>();
 
   // Keep secret-only changes visible to the pre-send check without exposing raw state.
@@ -88,8 +90,8 @@ export class SecretRedactor {
     }
     const keep = (secret: string): void => {
       if (!register || secret.length < MIN_REGISTERED_SECRET) return;
-      this.add(secret);
-      if (mark) this.vendorHidden = true;
+      if (mark) this.register(secret, this.vendorMark);
+      else this.add(secret);
     };
     for (const [key, child] of Object.entries(record)) {
       if (key === "destination_params" && child && typeof child === "object") {
@@ -119,16 +121,22 @@ export class SecretRedactor {
   }
 
   add(secret: string | undefined): void {
-    if (secret) {
-      this.secrets.add(secret);
-      this.secrets.add(JSON.stringify(secret).slice(1, -1));
-      if (secret.isWellFormed()) this.secrets.add(encodeURIComponent(secret));
-      this.sorted = undefined;
+    this.register(secret, REDACTED);
+  }
+
+  // The caller's own secrets and the tool's credential win over a vendor
+  // registration of the same text, so they never raise the notice.
+  private register(secret: string | undefined, replacement: string): void {
+    if (!secret) return;
+    for (const form of [secret, JSON.stringify(secret).slice(1, -1), ...secret.isWellFormed() ? [encodeURIComponent(secret)] : []]) {
+      if (this.secrets.get(form) !== REDACTED) this.secrets.set(form, replacement);
     }
+    this.sorted = undefined;
   }
 
   // Base64 and base64url forms of the tool's own credential, in each of the
-  // three byte alignments, so they are found inside longer encoded text too.
+  // three byte alignments, so they are found inside longer encoded text too,
+  // also URL-encoded or JSON-escaped.
   addCredential(secret: string | undefined): void {
     this.add(secret);
     if (!secret || secret.length < MIN_REGISTERED_SECRET) return;
@@ -136,15 +144,16 @@ export class SecretRedactor {
     for (const offset of [0, 1, 2]) {
       const core = Buffer.concat([Buffer.alloc(offset), bytes]).toString("base64")
         .slice(Math.ceil(offset * 8 / 6), Math.floor((offset + bytes.length) * 8 / 6));
-      this.secrets.add(core);
-      this.secrets.add(core.replaceAll("+", "-").replaceAll("/", "_"));
+      for (const form of [core, core.replaceAll("+", "-").replaceAll("/", "_"), encodeURIComponent(core), core.replaceAll("/", "\\/")]) {
+        this.secrets.set(form, REDACTED);
+      }
     }
     this.sorted = undefined;
   }
 
   text(value: string): string {
-    this.sorted ??= [...this.secrets].sort((a, b) => b.length - a.length);
-    for (const secret of this.sorted) value = value.split(secret).join(REDACTED);
+    this.sorted ??= [...this.secrets].sort(([a], [b]) => b.length - a.length);
+    for (const [secret, replacement] of this.sorted) value = value.split(secret).join(replacement);
     return value;
   }
 
@@ -160,8 +169,7 @@ export class SecretRedactor {
   // A vendor value under a secret field: always the marker, with the notice
   // recorded only when a real value was hidden.
   hide(child: unknown, mark = true): string {
-    if (mark && present(child)) this.vendorHidden = true;
-    return REDACTED;
+    return mark && present(child) ? this.vendorMark : REDACTED;
   }
 
   // Service payloads carry unknown secrets as well as registered credentials.
@@ -175,9 +183,8 @@ export class SecretRedactor {
     if (typeof value === "string") {
       const text = redactJwts(redactPrivateKeys(this.text(value)));
       if (!hide) return text;
-      const hidden = text.replace(/(\bAccountKey=)[^;\s]+/gi, `$1${REDACTED}`).replace(/([?&]sig=)[^&\s]+/gi, `$1${REDACTED}`);
-      if (mark && hidden !== text) this.vendorHidden = true;
-      return hidden;
+      const marker = mark ? this.vendorMark : REDACTED;
+      return text.replace(/(\bAccountKey=)[^;\s]+/gi, `$1${marker}`).replace(/([?&]sig=)[^&\s]+/gi, `$1${marker}`);
     }
     if (Array.isArray(value)) return value.map((child) => this.vendorPayload(child, hide, mark));
     if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, child]) => [this.text(key),
@@ -193,18 +200,34 @@ export class SecretRedactor {
     if (typeof value === "string") return KEY_MATERIAL.test(value) ? this.hide(value) : value;
     if (value && typeof value === "object") {
       const entries = Object.entries(value);
-      const paired = entries.some(([key, child]) => CREDENTIAL_FIELD.test(key) && (present(child) || child === REDACTED)
-        && typeof child !== "boolean" && typeof child !== "number");
+      const holdsValue = (child: unknown): boolean => child !== null && typeof child !== "boolean" && typeof child !== "number";
+      const paired = entries.some(([key, child]) => CREDENTIAL_FIELD.test(key) && holdsValue(child));
       return Object.fromEntries(entries.map(([key, child]) =>
-        [key, CREDENTIAL_FIELD.test(key) && present(child) || paired && CLIENT_ID_FIELD.test(key) && present(child)
+        [key, CREDENTIAL_FIELD.test(key) && present(child) || paired && CLIENT_ID_FIELD.test(key) && holdsValue(child)
           ? this.hide(child) : this.credentialFields(child)]));
     }
     return value;
   }
 
-  // The one notice, added only when the output holds a hidden vendor value.
-  notice(output: unknown): string | undefined {
-    return this.vendorHidden && containsRedactedPlaceholder(output) ? SHOW_SECRETS_HINT : undefined;
+  // Every printed or journaled value passes through here, which turns each
+  // hidden vendor value into the placeholder and reports whether one is left.
+  finish<T>(value: T): { value: T; hidden: boolean } {
+    let hidden = false;
+    const walk = (child: unknown): unknown => {
+      if (typeof child === "string") {
+        if (!child.includes(this.vendorMark)) return child;
+        hidden = true;
+        return child.split(this.vendorMark).join(REDACTED);
+      }
+      if (Array.isArray(child)) return child.map(walk);
+      if (child && typeof child === "object") return Object.fromEntries(Object.entries(child).map(([key, inner]) => [walk(key), walk(inner)]));
+      return child;
+    };
+    return { value: walk(value) as T, hidden };
+  }
+
+  finishText(text: string): string {
+    return this.finish(text).value;
   }
 
   // Discard raw stacks/causes; the SDK only receives sanitized error metadata.

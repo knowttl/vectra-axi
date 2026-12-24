@@ -146,6 +146,9 @@ export type WriteScope = Readonly<{
 export type MutationCoordinator = {
   readonly scope: WriteScope;
   preview(definition: MutationDefinition, current?: unknown, isNoop?: (current: unknown) => boolean): MutationPreview;
+  // Refuses before a command reads the state its write depends on: when
+  // writes are closed, or no candidate operation is in the write scope.
+  gate(candidates: readonly Pick<MutationDefinition, "operation" | "method">[]): void;
   execute(definition: MutationDefinition, options: MutationExecuteOptions): Promise<MutationResult>;
 };
 
@@ -208,15 +211,21 @@ export function createMutationCoordinator(args: {
   const exposedScope = Object.freeze({ ...scope });
   const closedReason: [string, string] = access.hosted && profile.source === "env-profile"
     ? ["a hosted run refuses writes from an environment profile", "Hosted writes need a profile file with writes.allowWrites true and writes.operations"]
-    : profile.writes?.allowWrites === false ? ["writes.allowWrites is false", "Remove writes.allowWrites or set it to true in the profile to allow writes"]
-    : access.operations?.length === 0 && profile.writes?.operations ? ["writes.operations is empty", "Add the operation to writes.operations, or remove the list to allow every write"]
+    : profile.writes?.allowWrites === false ? ["writes.allowWrites is false", access.hosted
+      ? "Set writes.allowWrites true and list the operation in writes.operations" : "Remove writes.allowWrites or set it to true in the profile to allow writes"]
+    : access.operations?.length === 0 && profile.writes?.operations ? ["writes.operations is empty", access.hosted ? "Add the operation to writes.operations"
+      : "Add the operation to writes.operations, or remove the list to allow every write"]
     : ["a hosted run needs writes.allowWrites true and writes.operations", "Set writes.allowWrites true and list the operation in writes.operations"];
   const sender = createMutationSender({ profile, configPath, redactor, transport });
 
-  function enforceWriteGates(definition: MutationDefinition): void {
+  // Once a command has read state, a later refusal can promise only that no write was sent.
+  let readFirst = false;
+  const unsent = (): string => readFirst ? "No write request was sent" : "No credential was used and no request was sent";
+
+  function enforceWriteGates(definition: Pick<MutationDefinition, "operation" | "method">): void {
     const refuse = (reason: string, hint: string): never => {
       throw new AxiError(`blocked: ${reason} for profile '${scope.name}' (${definition.method} ${definition.operation})`,
-        "WRITES_DISABLED", ["No credential was used and no request was sent", hint]);
+        "WRITES_DISABLED", [unsent(), hint]);
     };
     // Gate 1: forced read-only overrides every profile, then the profile's own restrictions.
     if (access.forcedReadOnly || readOnlyForced()) refuse("VECTRA_AXI_READ_ONLY refuses writes", "Unset VECTRA_AXI_READ_ONLY or set it to 0 or false to allow writes");
@@ -226,8 +235,9 @@ export function createMutationCoordinator(args: {
       throw new AxiError(
         `blocked: operation '${definition.operation}' is outside the write scope of profile '${scope.name}' (${definition.method} request)`,
         "OPERATION_NOT_WRITABLE",
-        ["No credential was used and no request was sent",
-          `Add "${definition.operation}" to writes.operations, or remove the list to allow every write the API credential may make`],
+        [unsent(),
+          access.hosted ? `Add "${definition.operation}" to writes.operations`
+            : `Add "${definition.operation}" to writes.operations, or remove the list to allow every write the API credential may make`],
       );
     }
   }
@@ -280,7 +290,7 @@ export function createMutationCoordinator(args: {
 
   // Metadata only: never payloads, headers, secrets or note bodies.
   function recordAudit(record: Omit<AuditRecord, "time">): void {
-    const safe = redactor.value({ ...record, time: new Date(clock()).toISOString() }) as AuditRecord;
+    const safe = redactor.finish(redactor.value({ ...record, time: new Date(clock()).toISOString() })).value as AuditRecord;
     const line = JSON.stringify({ ...safe, intentKey: record.intentKey });
     try {
       const directory = dirname(auditPath);
@@ -355,6 +365,8 @@ export function createMutationCoordinator(args: {
         "Omit --execute to preview the mutation without sending it",
       ]);
     }
+    enforceWriteGates(definition);
+    readFirst = true;
     const seen = preview(definition, await options.readState(), options.isNoop);
     // Gate 4: without --execute the caller runs the dry run instead.
     if (options.execute !== true) return { kind: "dry-run", preview: seen };
@@ -445,5 +457,11 @@ export function createMutationCoordinator(args: {
     return { kind: "success", preview: seen, auditId: id, status: sent.status, response: sent.body };
   }
 
-  return { scope: exposedScope, preview, execute };
+  function gate(candidates: readonly Pick<MutationDefinition, "operation" | "method">[]): void {
+    const allowed = candidates.find((candidate) => !scope.operations || scope.operations.includes(candidate.operation));
+    enforceWriteGates(allowed ?? candidates[0]!);
+    readFirst = true;
+  }
+
+  return { scope: exposedScope, preview, gate, execute };
 }

@@ -195,6 +195,8 @@ export function secretReference(profile: Profile): SecretRef {
 }
 
 export function selectProfile(config: Config, flag?: string): SelectedProfile {
+  // The switch applies only to an environment profile, but a mistyped value fails closed everywhere.
+  envBoolean(SHOW_SECRETS_ENV);
   const names = Object.keys(config.profiles);
   const env = process.env.VECTRA_AXI_PROFILE;
   if (flag === undefined && env === undefined) {

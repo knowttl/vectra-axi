@@ -286,19 +286,24 @@ const EXPORT_SETTINGS_ROUTES = ["/settings/syslog_config", "/settings/kafka_conf
 
 const atOrBelow = (route: string, root: string): boolean => route === root || route.startsWith(`${root}/`);
 
+// Each segment is compared without anything after its first dot, comma or
+// white space, so a format suffix or stray punctuation cannot reach the same
+// view under another name.
+function routeOf(pathname: string): string {
+  return versionRoot(canonicalApiPath(pathname)).split("/").map((segment) => segment.replace(/[.,\s].*$/, "")).join("/");
+}
+
 // Refused on every deployment, with everything below a route that has no
-// harmless route under it. Each segment is compared without a suffix after
-// its first dot or comma, so a format suffix or stray punctuation cannot
-// reach the same view under another name.
+// harmless route under it.
 export function sensitiveRoute(pathname: string, showSecrets = false): "credential" | "vendor-secret" | undefined {
-  const route = versionRoot(canonicalApiPath(pathname)).split("/").map((segment) => segment.replace(/[.,].*$/, "")).join("/");
+  const route = routeOf(pathname);
   const under = (roots: string[]) => roots.some((root) => route === root
     || route.startsWith(`${root}/`) && !HARMLESS_ROUTES.some((harmless) => harmless.startsWith(`${root}/`)));
   return under(CREDENTIAL_ROUTES) ? "credential" : !showSecrets && under(VENDOR_SECRET_ROUTES) ? "vendor-secret" : undefined;
 }
 
 export function exportSettingsRoute(pathname: string): boolean {
-  const route = versionRoot(canonicalApiPath(pathname));
+  const route = routeOf(pathname);
   return EXPORT_SETTINGS_ROUTES.some((root) => atOrBelow(route, root));
 }
 

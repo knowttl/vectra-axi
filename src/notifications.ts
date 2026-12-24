@@ -121,7 +121,7 @@ export async function runNotificationWrite(
   });
   const common = { profile: session.profile.name, operation: definition.operation, target, warning };
   if (result.kind === "dry-run") return { failed: false, output: {
-    ...common, before, after: payload ? redactor.payload(payload) : null,
+    ...common, before, after: payload ? redactor.payload(payload, { hide: true, mark: false }) : null,
     help: [`Re-run with --execute --confirm '${target}' to ${action} the destination`],
   } };
   if (result.kind === "success") return { failed: false, output: { ...common, state: "success", audit: result.auditId } };
