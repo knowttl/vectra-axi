@@ -688,9 +688,7 @@ function linkHoldsOwn(link: string, redactor: SecretRedactor): boolean {
   return ["+", " "].some((plus) => forms.some((form) => {
     for (let text = form, pass = 0; pass <= LINK_DECODES; pass++) {
       if (redactor.holdsOwn(text)) return true;
-      // An escaped percent sign goes first, so the bytes of one letter are decoded together.
-      const decoded = text.replaceAll("+", plus).replace(/(?:%[0-9a-f]{2})+/gi, (run) =>
-        /%25/.test(run) ? run.replaceAll("%25", "%") : Buffer.from(run.replaceAll("%", ""), "hex").toString());
+      const decoded = text.replaceAll("+", plus).replace(/(?:%[0-9a-f]{2})+/gi, (run) => Buffer.from(run.replaceAll("%", ""), "hex").toString());
       if (decoded === text) return false;
       text = decoded;
     }

@@ -670,18 +670,21 @@ it.each([
   }
 });
 
-it.each([
-  ["synthetic secret", "synthetic+secret"],
-  ["synth+tic secret", "synth%2Btic+secret"],
-  ["synth+tic secret", "synth%252Btic%2Bsecret"],
-  ["synth+tic secret", "synth+tic%2520secret"],
-  ["synth+tic secret", "synth%252Btic%2520secret"],
-  ["synthétic-secret", "synth%c3%25a9tic-secret"],
-])("never follows a next link that holds the credential %s as %s", async (secret, form) => {
+const formEncode = (text: string): string => new URLSearchParams([["", text]]).toString().slice(1);
+
+it.each(["synthetic secret", "synth+tic é", "synth+tic %/s", "synth%20tic %=s"])("never follows a next link that holds the credential %j in one to three encodings", async (secret) => {
   vi.stubEnv("CLOUD_SECRET", secret);
-  const { calls, transport } = fake(json({ count: 2, next: `https://fixture.invalid/api/v3.4/hosts?page=${form}&page_size=100`, results: [{ id: 1, name: "h1" }] }), json({ count: 2, next: null, results: [] }));
-  await run(["host", "list", "--limit", "2", "--profile", "cloud"], transport);
-  expect(calls).toHaveLength(1);
+  const encoders = [encodeURIComponent, encodeURI, formEncode];
+  let forms = [secret];
+  for (let depth = 0; depth < 3; depth++) {
+    forms = [...new Set(forms.flatMap((form) => encoders.map((encode) => encode(form))))];
+    for (const form of forms) {
+      const { calls, transport } = fake(json({ count: 2, next: `https://fixture.invalid/api/v3.4/hosts?page=${form}&page_size=100`, results: [{ id: 1, name: "h1" }] }), json({ count: 2, next: null, results: [] }));
+      const output = await run(["host", "list", "--limit", "2", "--profile", "cloud"], transport);
+      expect(calls, form).toHaveLength(1);
+      expect(JSON.stringify(output), form).toContain("DESTINATION_DENIED");
+    }
+  }
 });
 
 it("hides a value under tokens in other text too", async () => {
