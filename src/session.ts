@@ -672,7 +672,9 @@ export function mutationAccepted(error: unknown): boolean {
 const REASON_LIMIT = 500;
 
 // The vendor's own reason for refusing a write, redacted like any answer.
+// Legacy output never carried it, and its redaction rules do not cover it.
 function vendorReason(bodyText: string, redactor: SecretRedactor): string | undefined {
+  if (redactor.legacy) return undefined;
   let body: unknown;
   try { body = JSON.parse(bodyText); } catch { return undefined; }
   const record = body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};

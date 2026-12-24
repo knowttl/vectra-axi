@@ -363,6 +363,15 @@ it("follows the switch in error texts that carry the vendor's reason", async () 
   expect(notices(shown)).toHaveLength(0);
 });
 
+it.each([401, 403])("keeps the vendor's reason out of a hosted HTTP %s refusal without the switch", async (status) => {
+  vi.stubEnv("VECTRA_AXI_HOSTED", "1");
+  profiles({ writes: { allowWrites: true } });
+  const output = await run(["api", "post", "detections/7/notes", "--body", "{}", "--profile", "lab"],
+    fake({ status, bodyText: JSON.stringify({ detail: "Bad creds token=vendor-err-token" }) }).transport);
+  expect(output).toMatchObject({ error: `The API refused the write with HTTP ${status} and nothing was changed` });
+  expect(JSON.stringify(output)).not.toContain("vendor-err-token");
+});
+
 it.each([
   ["a note edit or delete preview", (text: string) => previewNoteText(text), 1200],
 ])("never prints a piece of a hidden value from %s", (_name, preview, limit) => {
@@ -440,6 +449,17 @@ it.each([
   expect(text).not.toContain(lower("synthetic?>?~secret?>?~"));
   expect(text).not.toMatch(/%2[bBfF]|%3[fFeE]/);
   expect(notices(output)).toHaveLength(0);
+});
+
+it.each(["%", "%2", "%2f", "%%", "100%a"])("hides the tool's own credential right after %s", (before) => {
+  for (const key of ["abc?def/ghi+1:2~", "2f?bar>key/1+2~", "key10?a>b/c+d~"]) {
+    const redactor = new SecretRedactor();
+    redactor.addCredential(key);
+    for (const change of [(escape: string) => escape, (escape: string) => escape.toLowerCase()]) {
+      const form = encodeURIComponent(key).replace(/%[0-9A-F]{2}/g, change);
+      expect(redactor.text(`x ${before}${form} y ${form.toUpperCase()}`)).toBe(`x ${before}${HIDDEN} y ${form.toUpperCase()}`);
+    }
+  }
 });
 
 it("keeps counts and flags readable and hides numbers and booleans only under a secret name", async () => {
