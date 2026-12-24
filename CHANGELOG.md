@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.2](https://github.com/knowttl/vectra-axi/compare/v0.2.1...v0.2.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* hide everything 0.1 hid in hosted runs ([#133](https://github.com/knowttl/vectra-axi/issues/133)) ([02af276](https://github.com/knowttl/vectra-axi/commit/02af276a05f5723c70849c120f8b6d086e1f50be))
+* resume event feeds in a new process ([02af276](https://github.com/knowttl/vectra-axi/commit/02af276a05f5723c70849c120f8b6d086e1f50be))
+
 ## [0.2.1](https://github.com/knowttl/vectra-axi/compare/v0.2.0...v0.2.1) (2026-12-24)
 
 
