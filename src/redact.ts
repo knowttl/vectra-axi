@@ -20,7 +20,6 @@ const MAIN_PAYLOAD_FIELD = /^(?:password|secret|client[_-]?secret|token|access[_
 const MAIN_SECRET_FIELD = /token|secret|password|authorization/i;
 const PAYLOAD_FIELD = /^(?:password|passwd|pass[_-]?phrase|passcode|t?otp|one[_-]?time[_-]?code|mfa[_-]?code|verification[_-]?code|secret|client[_-]?secret|token|tokens|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|bearer[_-]?token|authorization|private[_-]?key|api[_-]?key|scanner[_-]?key|linking[_-]?key|accountkey|sas[_-]?token)$/i;
 // Raw reads hide every value whose field name marks it as a credential.
-const MAIN_CREDENTIAL_FIELD = /password|passwd|pass.?phrase|secret|token|api.?key|access.?key|private.?key|credential|authorization|connection.?string|accountkey|sas.?token|cookie|webhook.?url|jaas|hmac.?key|signing.?key|bearer|jwt|(?:^|[_-])(?:cert|certificate|pem)$/i;
 const CREDENTIAL_FIELD = /password|passwd|pass.?phrase|passcode|(?:^|[_-])t?otp$|one.?time.?code|mfa.?code|verification.?code|secret|token|api.?key|access.?key|private.?key|scanner.?key|linking.?key|credential|authorization|connection.?string|accountkey|sas.?token|cookie|webhook.?url|jaas|hmac.?key|signing.?key|bearer|jwt|(?:^|[_-])(?:cert|certificate|pem)$/i;
 // userOtp and userTOTP as well as user_otp.
 const CAMEL_OTP = /[a-z0-9](?:Otp|OTP|Totp|TOTP)$/;
@@ -531,11 +530,6 @@ export class SecretRedactor {
     if (value && typeof value === "object") {
       const entries = Object.entries(value);
       const holdsValue = (child: unknown): boolean => child !== null && typeof child !== "boolean" && typeof child !== "number";
-      if (this.legacy) {
-        const paired = entries.some(([key, child]) => MAIN_CREDENTIAL_FIELD.test(key) && holdsValue(child));
-        return Object.fromEntries(entries.map(([key, child]) => [key, (MAIN_CREDENTIAL_FIELD.test(key) || paired && CLIENT_ID_FIELD.test(key))
-          && holdsValue(child) ? this.hide(child) : this.credentialFields(child)]));
-      }
       const named = (key: string, child: unknown): boolean => credentialNamed(key) && child !== null
         && typeof child !== "boolean" && (typeof child !== "number" || SECRET_END.test(key));
       const paired = entries.some(([key, child]) => named(key, child));

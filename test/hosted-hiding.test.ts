@@ -103,14 +103,21 @@ it("keeps a placeholder whole when a one-letter secret stands in it", () => {
 });
 
 it("stays fast when a hosted answer registers many short values", () => {
-  const results = Array.from({ length: 20_000 }, (_, id) => ({ id, api_token: `t${id}`, summary: `row used t${id} today` }));
-  const redactor = new SecretRedactor();
-  redactor.legacy = true;
-  const started = performance.now();
-  const output = redactor.text(JSON.stringify(redactor.payload({ results })));
-  expect(performance.now() - started).toBeLessThan(5_000);
-  expect(output).not.toMatch(/used t\d/);
-}, 30_000);
+  // Processor time grows with the rows, not with their square, which would be 16 times as much.
+  const hide = (rows: number): number => {
+    const results = Array.from({ length: rows }, (_, id) => ({ id, api_token: `t${id}`, summary: `row used t${id} today` }));
+    const redactor = new SecretRedactor();
+    redactor.legacy = true;
+    const started = process.cpuUsage();
+    const output = redactor.text(JSON.stringify(redactor.payload({ results })));
+    const { user } = process.cpuUsage(started);
+    expect(output).not.toMatch(/used t\d/);
+    return user;
+  };
+  hide(5_000);
+  const once = Math.min(hide(5_000), hide(5_000));
+  expect(Math.min(hide(20_000), hide(20_000)) / once).toBeLessThan(10);
+}, 60_000);
 
 // Seeded vendor answers and errors, each printed by a released version and by
 // this one. The released rules are frozen copies in test/fixtures/released.
