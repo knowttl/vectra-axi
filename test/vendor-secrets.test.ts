@@ -687,6 +687,14 @@ it.each(["synthetic secret", "synth+tic é", "synth+tic %/s", "synth%20tic %=s"]
   }
 });
 
+it.each(["synth%20tic+secret", "synth%2520tic%2Bsecret"])("never follows a next link that holds a credential with a percent escape and a space as %s", async (form) => {
+  vi.stubEnv("CLOUD_SECRET", "synth%20tic secret");
+  const { calls, transport } = fake(json({ count: 2, next: `https://fixture.invalid/api/v3.4/hosts?page=${form}&page_size=100`, results: [{ id: 1, name: "h1" }] }), json({ count: 2, next: null, results: [] }));
+  const output = await run(["host", "list", "--limit", "2", "--profile", "cloud"], transport);
+  expect(calls).toHaveLength(1);
+  expect(JSON.stringify(output)).toContain("DESTINATION_DENIED");
+});
+
 it("hides a value under tokens in other text too", async () => {
   const output = await run(["host", "show", "--id", "19", "--full", "--profile", "lab"], fake(json({ id: 19, tokens: "tok_12345678", note: "echo tok_12345678" })).transport);
   expect(output.host).toEqual({ id: 19, tokens: HIDDEN, note: `echo ${HIDDEN}` });

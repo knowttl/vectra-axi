@@ -687,7 +687,7 @@ function linkHoldsOwn(link: string, redactor: SecretRedactor): boolean {
   try { forms.push(new URL(link, "https://link.invalid").href); } catch { /* An invalid link is refused later. */ }
   return ["+", " "].some((plus) => forms.some((form) => {
     for (let text = form, pass = 0; pass <= LINK_DECODES; pass++) {
-      if (redactor.holdsOwn(text)) return true;
+      if (redactor.holdsOwn(text) || redactor.holdsOwn(text.replaceAll("+", plus))) return true;
       const decoded = text.replaceAll("+", plus).replace(/(?:%[0-9a-f]{2})+/gi, (run) => Buffer.from(run.replaceAll("%", ""), "hex").toString());
       if (decoded === text) return false;
       text = decoded;
