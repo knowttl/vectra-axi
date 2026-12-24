@@ -174,7 +174,7 @@ Listing an operation does not implement or authorize an unsupported route.
 Secret values in answers, write results and error texts are shown as `***redacted***` by default, with one help line naming the setting that shows them.
 Set `showSecrets: true` in the profile, or `VECTRA_AXI_SHOW_SECRETS=true` for an environment profile, to show them as the API returns them.
 This covers credential-named fields in raw reads, notification webhook URLs and tokens, syslog and Kafka export secrets, and raw reads of `/api/v2.5/sensor_token` and `/api/v2.5/settings/aws_connectors`, which are refused before sending while secrets are hidden.
-A number or boolean is hidden only under a field named as a secret, such as `password` or `api_key`, so counts and flags like `token_count` or `has_token` stay readable.
+A number is hidden only under a credential name that ends in a secret word, such as `smtp_password` or `signing_key`, so counts like `token_count` stay readable, and booleans like `has_token` always stay readable.
 Private key blocks and JWTs stay hidden even with `showSecrets: true`.
 Write previews and the caller's own echoed input stay hidden either way.
 In a hosted run (`VECTRA_AXI_HOSTED=1`) without `showSecrets`, every answer, write result and refusal is printed exactly as before this setting existed, without the help line.

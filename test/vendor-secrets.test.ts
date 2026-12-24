@@ -96,13 +96,16 @@ it("shows vendor secrets for an environment profile with VECTRA_AXI_SHOW_SECRETS
 
 // What main printed in a hosted run, and what this version must keep there
 // while showSecrets is absent. Explicit false follows the new rules, true shows.
-const hostedRead = { password: "vendor-password", access_key: 4242, client_id: "vendor-client", api_key: "", note: "ordinary",
+const hostedRead = { password: "vendor-password", access_key: 4242, client_id: "vendor-client", api_key: "",
+  note: `ordinary AccountKey=${HIDDEN}YWJjZA=`, otp: 123456, webhook_secret: 5,
   scanner: { scanner_key: "vendor-scanner-key", linking_key: "vendor-linking-key", client_id: "vendor-scanner-client" } };
 const hostedWrite = { id: 9, api_key: "vendor-write-key", echo: "caller-input-secret" };
 it.each([
-  ["no setting", {}, { password: HIDDEN, access_key: 4242, client_id: HIDDEN, api_key: HIDDEN, note: "ordinary", scanner: hostedRead.scanner }, 0,
+  ["no setting", {}, { password: HIDDEN, access_key: 4242, client_id: HIDDEN, api_key: HIDDEN, note: `ordinary AccountKey=${HIDDEN}`,
+    otp: 123456, webhook_secret: 5, scanner: hostedRead.scanner }, 0,
     { id: 9, api_key: "vendor-write-key", echo: "caller-input-secret" }, "Refusing sensitive Vectra route"],
-  ["showSecrets false", { showSecrets: false }, { password: HIDDEN, access_key: HIDDEN, client_id: HIDDEN, api_key: "", note: "ordinary",
+  ["showSecrets false", { showSecrets: false }, { password: HIDDEN, access_key: HIDDEN, client_id: HIDDEN, api_key: "", note: `ordinary AccountKey=${HIDDEN}`,
+    otp: HIDDEN, webhook_secret: HIDDEN,
     scanner: { scanner_key: HIDDEN, linking_key: HIDDEN, client_id: HIDDEN } }, 1,
     { id: 9, api_key: HIDDEN, echo: HIDDEN }, "Refusing a route that returns secrets while secrets are hidden"],
   ["showSecrets true", { showSecrets: true }, hostedRead, 0,
@@ -387,13 +390,15 @@ it("turns any piece of a hidden value left by a cut into the placeholder, and le
   const redactor = new SecretRedactor();
   const marked = redactor.payload("token=vendor-cut-token") as string;
   const at = marked.indexOf("\u{F8FF}");
-  for (const piece of [marked.slice(0, at + 1), marked.slice(0, at + 10), `${marked.slice(0, at + 10)} after`, marked.slice(0, -1), `before ${marked.slice(at + 30)}`]) {
+  const tail = marked.slice(at);
+  for (const piece of [marked.slice(0, at + 2), marked.slice(0, at + 10), `${marked.slice(0, at + 10)} after`, marked.slice(0, -1),
+    `before ${marked.slice(at + 30)}`, `${tail.slice(-2)} after`, `${tail.slice(-5)} after`, `x ${tail.slice(-5)}`]) {
     const { value, hidden } = redactor.finish(piece);
     expect(value).not.toContain("\u{F8FF}");
     expect(value).toContain(HIDDEN);
     expect(hidden).toBe(true);
   }
-  expect(redactor.finish("Apple \u{F8FF} logo")).toEqual({ value: "Apple \u{F8FF} logo", hidden: false });
+  for (const text of ["Apple \u{F8FF} logo", "Apple \u{F8FF}", "\u{F8FF} Apple"]) expect(redactor.finish(text)).toEqual({ value: text, hidden: false });
 });
 
 it("gives no notice for a text secret that is already the placeholder or the tool's own hidden credential", async () => {
@@ -420,16 +425,20 @@ it("hides a scanner or linking key inside lists and nested objects", async () =>
   expect(notices(output)).toHaveLength(1);
 });
 
-it("hides lowercase percent-encoded forms of the tool's own credential", async () => {
+it.each([
+  ["lowercase", (escape: string) => escape.toLowerCase()],
+  ["mixed-case", (escape: string, at: number) => at % 2 ? escape.toLowerCase() : escape],
+])("hides %s percent-encoded forms of the tool's own credential", async (name, change) => {
   vi.stubEnv("CLOUD_SECRET", "synthetic?>?~secret?>?~");
   profiles({ showSecrets: true });
-  const lower = (text: string) => encodeURIComponent(text).replace(/%[0-9A-F]{2}/g, (escape) => escape.toLowerCase());
+  const lower = (text: string) => encodeURIComponent(text).replace(/%[0-9A-F]{2}/g, (escape, at: number) => change(escape, at));
   const encoded = [0, 1, 2].map((pad) => Buffer.from(`${"x".repeat(pad)}synthetic?>?~secret?>?~tail`).toString("base64"));
   const body = { echo: [lower("synthetic?>?~secret?>?~"), ...encoded.map(lower)].join(" ") };
   const output = await run(["api", "get", "settings/future", "--profile", "cloud"], fake(json(body)).transport);
   const text = JSON.stringify(output.result);
+  if (name === "mixed-case") expect(body.echo).toMatch(/%[0-9A-F]{2}.*%[0-9a-f]{2}|%[0-9a-f]{2}.*%[0-9A-F]{2}/);
   expect(text).not.toContain(lower("synthetic?>?~secret?>?~"));
-  expect(text).not.toMatch(/%2b|%2f/);
+  expect(text).not.toMatch(/%2[bBfF]|%3[fFeE]/);
   expect(notices(output)).toHaveLength(0);
 });
 
@@ -448,4 +457,61 @@ it("keeps the tool's own secret the plain placeholder without a notice when a ve
   expect(output).toMatchObject({ config: { destination_params: { url: HIDDEN, secret: HIDDEN } } });
   expect(JSON.stringify(output)).not.toContain("synthetic-secret");
   expect(notices(output)).toHaveLength(0);
+});
+
+// The text patterns as this version applies them, replacing every match.
+const PATTERNS = [/(\bAccountKey=)[^;\s]+/gi, /([?&]sig=)[^&\s#]+/gi, /(\b(?:access_|id_|refresh_|auth_)?token=)[^&\s#;]+/gi,
+  /(\bAuthorization:[ \t]*Bearer[ \t]+)[^\s,;]+/gi, /(\bX-ApiKeys:[ \t]*)[^\r\n]+/gi];
+const replaceAll = (text: string) => PATTERNS.reduce((result, pattern) => result.replace(pattern, `$1${HIDDEN}`), text);
+
+it("hides every generated secret beside a placeholder wherever replacing every match hides it", () => {
+  let seed = 20261224;
+  const next = () => { seed = (seed * 1103515245 + 12345) % 2 ** 31; return seed / 2 ** 31; };
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const prefixes = ["AccountKey=", "https://blob.invalid/x?sig=", "a?token=", "access_token=", "Authorization: Bearer ", "X-ApiKeys: "];
+  const shapes: ((p: string, s: string) => string)[] = [(p, s) => `${p}${s}`, (p, s) => `${s}${p}`, (p, s) => `${p}${s}${p}`,
+    (p, s) => `${p},${s}`, (p, s) => `${p};${s}`, (p, s) => `${p} ${s}`, (p, s) => `accessKey=${p}; secretKey=${s}`, (p, s) => `${s}=${p}`,
+    (p, s) => `token=${s}=${p}`, (p, s) => `"${p}"${s}`, (p, s) => `accessKey=${p}, ${s}`, (p, s) => `${p}, secret=${s}`];
+  const redactor = new SecretRedactor();
+  let hiddenByAll = 0;
+  for (let round = 0; round < 300; round++) {
+    const secret = Array.from({ length: 6 + Math.floor(next() * 20) }, () => alphabet[Math.floor(next() * alphabet.length)]).join("")
+      + ["", "=", "=="][Math.floor(next() * 3)];
+    for (const prefix of prefixes) for (const shape of shapes) {
+      const text = `${prefix}${shape(HIDDEN, secret)} end`;
+      if (replaceAll(text).includes(secret)) continue;
+      hiddenByAll++;
+      expect(redactor.finish(redactor.payload(text)).value, text).not.toContain(secret);
+    }
+  }
+  expect(hiddenByAll).toBeGreaterThan(300 * prefixes.length * 5);
+});
+
+it.each([
+  `X-ApiKeys: accessKey=${HIDDEN}; secretKey=c2VjcmV0=`, `AccountKey=${HIDDEN}YWJj=`, `x?sig=${HIDDEN}YWJj=`, `token=${HIDDEN},secret=real=`,
+  `Authorization: Bearer ${HIDDEN}YWJj=`, `X-ApiKeys: realsecret=${HIDDEN}`, `token=realsecret=${HIDDEN}`,
+])("hides %s with the notice", (text) => {
+  const redactor = new SecretRedactor();
+  expect(redactor.finish(redactor.payload(text))).toEqual({ value: replaceAll(text), hidden: true });
+});
+
+it("leaves an exact placeholder or the mark alone without a notice, and hides around it otherwise", () => {
+  const redactor = new SecretRedactor();
+  redactor.notificationSecrets({ config: { destination_params: { url: "vendor-webhook-secret" } } }, false, true, true);
+  for (const text of [`token=${HIDDEN}`, `token="${HIDDEN}"`, `token='${HIDDEN}'`, `X-ApiKeys: accessKey=${HIDDEN}; secretKey=${HIDDEN}`]) {
+    expect(redactor.finish(redactor.payload(text))).toEqual({ value: text, hidden: false });
+  }
+  expect(redactor.finish(redactor.payload("X-ApiKeys: accessKey=vendor-webhook-secret; secretKey=vendor-webhook-secret")))
+    .toEqual({ value: `X-ApiKeys: accessKey=${HIDDEN}; secretKey=${HIDDEN}`, hidden: true });
+});
+
+it("hides numbers under compound secret names and one-time codes, and keeps counts and flags readable", async () => {
+  const body = { webhook_secret: 5, smtp_password: 1234, api_token: 99, reset_token: 7, signing_key: 3,
+    passcode: "vendor-passcode", otp: 123456, totp: 654321, one_time_code: "vendor-code", mfa_code: 111111, verification_code: 222222,
+    token_count: 5, password_attacks: 3, api_key_count: 2, has_token: true, mfa_enabled: false };
+  const output = await run(["api", "get", "settings/future", "--profile", "lab"], fake(json(body)).transport);
+  expect(output.result).toEqual({ webhook_secret: HIDDEN, smtp_password: HIDDEN, api_token: HIDDEN, reset_token: HIDDEN, signing_key: HIDDEN,
+    passcode: HIDDEN, otp: HIDDEN, totp: HIDDEN, one_time_code: HIDDEN, mfa_code: HIDDEN, verification_code: HIDDEN,
+    token_count: 5, password_attacks: 3, api_key_count: 2, has_token: true, mfa_enabled: false });
+  expect(notices(output)).toHaveLength(1);
 });

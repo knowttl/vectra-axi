@@ -75,7 +75,9 @@ On cursor resume, completeness describes exhaustion from that position, not whet
 
 `api get <route>` sends one GET to any path under the profile's `/api/v<version>/` root, absolute or relative to it, with free-form `--query` pairs.
 The credential's Vectra role decides what it can read, and a 401, 403 or other refusal is passed on as an error with exit 1.
-Every returned field is shown, except values of any type whose field name marks them as a credential (for example `password`, `token`, `api_key` or `client_secret`), which show as `***redacted***` with one help line naming `showSecrets`.
+Every returned field is shown, except values whose field name marks them as a credential or a one-time code (for example `password`, `token`, `api_key`, `client_secret` or `otp`), which show as `***redacted***` with one help line naming `showSecrets`.
+A number is hidden only when that name ends in a secret word, such as `smtp_password` or `signing_key`, so counts such as `token_count` stay readable, and booleans such as `has_token` always stay readable.
+In a hosted run without `showSecrets` the earlier rules apply instead.
 With `showSecrets: true` in the profile, or `VECTRA_AXI_SHOW_SECRETS=true` for an environment profile, those values and export settings are shown as returned.
 Private key blocks and JWTs stay hidden either way.
 The tool's own credential is redacted everywhere, and the 8 MiB response cap and long-text truncation apply.

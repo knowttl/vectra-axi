@@ -16,15 +16,16 @@ export const SHOW_SECRETS_HINT = "Secret values the API returned are shown as **
 const EXPORT_SETTING_FIELD = /password|passwd|pass.?phrase|secret|token|credential|key|cert|auth|url|jaas|connection.?string|cookie|bearer|jwt|sasl/i;
 // A hosted run without showSecrets keeps exactly these earlier rules.
 const MAIN_PAYLOAD_FIELD = /^(?:password|secret|client[_-]?secret|token|access[_-]?token|refresh[_-]?token|authorization|private[_-]?key|accountkey|sas[_-]?token)$/i;
-const PAYLOAD_FIELD = /^(?:password|passwd|pass[_-]?phrase|secret|client[_-]?secret|token|tokens|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|bearer[_-]?token|authorization|private[_-]?key|api[_-]?key|scanner[_-]?key|linking[_-]?key|accountkey|sas[_-]?token)$/i;
+const PAYLOAD_FIELD = /^(?:password|passwd|pass[_-]?phrase|passcode|t?otp|one[_-]?time[_-]?code|mfa[_-]?code|verification[_-]?code|secret|client[_-]?secret|token|tokens|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|bearer[_-]?token|authorization|private[_-]?key|api[_-]?key|scanner[_-]?key|linking[_-]?key|accountkey|sas[_-]?token)$/i;
 // Raw reads hide every value whose field name marks it as a credential.
 const MAIN_CREDENTIAL_FIELD = /password|passwd|pass.?phrase|secret|token|api.?key|access.?key|private.?key|credential|authorization|connection.?string|accountkey|sas.?token|cookie|webhook.?url|jaas|hmac.?key|signing.?key|bearer|jwt|(?:^|[_-])(?:cert|certificate|pem)$/i;
-const CREDENTIAL_FIELD = /password|passwd|pass.?phrase|secret|token|api.?key|access.?key|private.?key|scanner.?key|linking.?key|credential|authorization|connection.?string|accountkey|sas.?token|cookie|webhook.?url|jaas|hmac.?key|signing.?key|bearer|jwt|(?:^|[_-])(?:cert|certificate|pem)$/i;
+const CREDENTIAL_FIELD = /password|passwd|pass.?phrase|passcode|(?:^|[_-])t?otp$|one.?time.?code|mfa.?code|verification.?code|secret|token|api.?key|access.?key|private.?key|scanner.?key|linking.?key|credential|authorization|connection.?string|accountkey|sas.?token|cookie|webhook.?url|jaas|hmac.?key|signing.?key|bearer|jwt|(?:^|[_-])(?:cert|certificate|pem)$/i;
 // A bare `key` is a secret only in a scanner or linking key object, and a
 // credentials object is searched field by field rather than hidden whole.
-// A number or boolean is hidden only under a field named as a secret, so
-// counts and flags such as token_count or has_token stay readable.
-const SECRET_NAME = /^(?:password|passwd|pass[_-]?phrase|secret|client[_-]?secret|token|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|bearer[_-]?token|private[_-]?key|api[_-]?key|access[_-]?key|secret[_-]?key|scanner[_-]?key|linking[_-]?key|sas[_-]?token)$/i;
+// A number is hidden only under a credential name that ends in a secret word,
+// so counts such as token_count or api_key_count stay readable. Booleans are
+// flags and always stay readable.
+const SECRET_END = /(?:password|passwd|pass[_-]?phrase|passcode|secret|token|key|otp|code)$/i;
 const KEY_CONTEXT = /scanner|linking/i;
 const CREDENTIALS_OBJECT = /^credentials?$/i;
 // Secrets inside text and URLs. Each pattern starts at a literal, so every scan is linear.
@@ -55,16 +56,42 @@ export function redactJwts(text: string): string {
   return text.replace(/\beyJ[\w-]+(\.[\w-]+\.[\w-]+)?/g, (run, rest?: string) => rest === undefined ? run : REDACTED);
 }
 
-// Percent-encoding may come back with upper or lower case hex digits.
-const percentForms = (text: string): string[] => {
-  const upper = encodeURIComponent(text);
-  return [upper, upper.replace(/%[0-9A-F]{2}/g, (escape) => escape.toLowerCase())];
-};
+// Percent escapes compare with their hex digits in any case. Upper-casing
+// them keeps every index, so a match in the copy is a match in the text.
+const upperEscapes = (text: string): string => text.includes("%") ? text.replace(/%[0-9a-f]{1,2}/gi, (escape) => escape.toUpperCase()) : text;
+
+// Replaces one form in one linear pass.
+function replaceForm(text: string, form: string, replacement: string): string {
+  if (!form.includes("%")) return text.split(form).join(replacement);
+  const haystack = upperEscapes(text), needle = upperEscapes(form);
+  let result = "", from = 0;
+  for (let at = haystack.indexOf(needle); at !== -1; at = haystack.indexOf(needle, from)) {
+    result += text.slice(from, at) + replacement;
+    from = at + needle.length;
+  }
+  return result + text.slice(from);
+}
+
+// Names a multi-value pattern such as X-ApiKeys: may carry before a placeholder.
+const KNOWN_NAME = /^(?:accesskey|secretkey|token|(?:access|id|refresh|auth)_token|password|accountkey|sig)$/i;
 
 // A text pattern leaves a value alone that is already hidden, from the
-// vendor or by the registry, so the notice follows only new hidden values.
-const alreadyHidden = (value: string): boolean => (value.includes(REDACTED) || value.includes(VENDOR_MARK))
-  && value.replaceAll(REDACTED, "").replaceAll(VENDOR_MARK, "").replace(/\b\w+=/g, "").replace(/[\s;,]/g, "") === "";
+// vendor or by the registry, so the notice follows only new hidden values. A
+// single value must be exactly a placeholder, optionally quoted. In a
+// multi-value pattern every part must be a placeholder or a known name with
+// one. Anything else is hidden as before.
+const alreadyHidden = (value: string, parts: boolean): boolean => {
+  const exact = (text: string): boolean => {
+    const bare = text.length > 1 && (text[0] === "\"" || text[0] === "'") && text.at(-1) === text[0] ? text.slice(1, -1) : text;
+    return bare === REDACTED || bare === VENDOR_MARK;
+  };
+  if (!parts) return exact(value);
+  const pieces = value.split(/[\s;,]+/).filter(Boolean);
+  return pieces.length > 0 && pieces.every((piece) => {
+    const at = piece.indexOf("=");
+    return exact(piece) || at > 0 && KNOWN_NAME.test(piece.slice(0, at)) && exact(piece.slice(at + 1));
+  });
+};
 
 const present = (value: unknown): boolean => value !== null && value !== undefined && value !== "" && value !== REDACTED;
 
@@ -84,8 +111,9 @@ export function redactExportSettings(value: unknown, redactor = new SecretRedact
 const VENDOR_MARK = `\u{F8FF}${randomUUID()}\u{F8FF}`;
 
 const MARK_ID = VENDOR_MARK.slice(1, -1);
-// A piece this long cannot be vendor text by chance, and a shorter opening
-// piece counts only at the end of a string, where a cut leaves it.
+// A piece this long cannot be vendor text by chance. A shorter piece counts
+// only at the edge of a string, where a cut leaves it, and only with at least
+// one character of the random part.
 const MARK_PIECE = 4;
 
 // Every vendor text cut goes through here. The cut never splits a hidden
@@ -117,8 +145,8 @@ function markPieces(text: string): { text: string; found: boolean } {
     while (ahead < MARK_ID.length && text[at + 1 + ahead] === MARK_ID[ahead]) ahead++;
     let behind = 0;
     while (behind < MARK_ID.length && at - 1 - behind >= from && text[at - 1 - behind] === MARK_ID[MARK_ID.length - 1 - behind]) behind++;
-    const [start, end] = ahead >= MARK_PIECE || at + 1 + ahead === text.length ? [at, at + 1 + ahead]
-      : behind >= MARK_PIECE ? [at - behind, at + 1] : [-1, -1];
+    const [start, end] = behind >= MARK_PIECE || behind > 0 && at === behind ? [at - behind, at + 1]
+      : ahead >= MARK_PIECE || ahead > 0 && at + 1 + ahead === text.length ? [at, at + 1 + ahead] : [-1, -1];
     if (start === -1) continue;
     result += text.slice(from, start) + REDACTED;
     from = end;
@@ -202,7 +230,7 @@ export class SecretRedactor {
   // registration of the same text, so they never raise the notice.
   private register(secret: string | undefined, replacement: string): void {
     if (!secret) return;
-    for (const form of [secret, JSON.stringify(secret).slice(1, -1), ...secret.isWellFormed() ? percentForms(secret) : []]) {
+    for (const form of [secret, JSON.stringify(secret).slice(1, -1), ...secret.isWellFormed() ? [encodeURIComponent(secret)] : []]) {
       if (this.secrets.get(form) !== REDACTED) this.secrets.set(form, replacement);
     }
     this.sorted = undefined;
@@ -218,7 +246,7 @@ export class SecretRedactor {
     for (const offset of [0, 1, 2]) {
       const core = Buffer.concat([Buffer.alloc(offset), bytes]).toString("base64")
         .slice(Math.ceil(offset * 8 / 6), Math.floor((offset + bytes.length) * 8 / 6));
-      for (const form of [core, core.replaceAll("+", "-").replaceAll("/", "_"), ...percentForms(core), core.replaceAll("/", "\\/")]) {
+      for (const form of [core, core.replaceAll("+", "-").replaceAll("/", "_"), encodeURIComponent(core), core.replaceAll("/", "\\/")]) {
         this.secrets.set(form, REDACTED);
       }
     }
@@ -227,7 +255,7 @@ export class SecretRedactor {
 
   text(value: string): string {
     this.sorted ??= [...this.secrets].sort(([a], [b]) => b.length - a.length);
-    for (const [secret, replacement] of this.sorted) value = value.split(secret).join(replacement);
+    for (const [secret, replacement] of this.sorted) value = replaceForm(value, secret, replacement);
     return value;
   }
 
@@ -244,7 +272,7 @@ export class SecretRedactor {
   // recorded only when a real value was hidden. The tool's own or the
   // caller's secret stays the plain placeholder.
   hide(child: unknown, mark = true): string {
-    return mark && present(child) && !(typeof child === "string" && !child.includes(VENDOR_MARK) && alreadyHidden(this.text(child))) ? VENDOR_MARK : REDACTED;
+    return mark && present(child) && !(typeof child === "string" && !child.includes(VENDOR_MARK) && this.text(child) === REDACTED) ? VENDOR_MARK : REDACTED;
   }
 
   // Service payloads carry unknown secrets as well as registered credentials.
@@ -260,7 +288,7 @@ export class SecretRedactor {
       if (!hide) return text;
       const marker = mark ? VENDOR_MARK : REDACTED;
       return (this.legacy ? MAIN_TEXT_SECRETS : TEXT_SECRETS).reduce((result, pattern) => result.replace(pattern,
-        (match, prefix: string) => alreadyHidden(match.slice(prefix.length)) ? match : `${prefix}${marker}`), text);
+        (match, prefix: string) => !this.legacy && alreadyHidden(match.slice(prefix.length), /^X-ApiKeys/i.test(prefix)) ? match : `${prefix}${marker}`), text);
     }
     if (Array.isArray(value)) return value.map((child) => this.vendorPayload(child, hide, mark));
     // The added names hide only a value that is present, as the earlier names never needed to.
@@ -286,7 +314,7 @@ export class SecretRedactor {
           && holdsValue(child) ? this.hide(child) : this.credentialFields(child)]));
       }
       const named = (key: string, child: unknown): boolean => CREDENTIAL_FIELD.test(key) && child !== null
-        && (typeof child !== "number" && typeof child !== "boolean" || SECRET_NAME.test(key));
+        && typeof child !== "boolean" && (typeof child !== "number" || SECRET_END.test(key));
       const paired = entries.some(([key, child]) => named(key, child));
       const inside = keyed || entries.some(([key]) => key !== "key" && KEY_CONTEXT.test(key));
       return Object.fromEntries(entries.map(([key, child]) => {
