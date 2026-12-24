@@ -61,6 +61,7 @@ export type Session = {
   requestPath(url: string, signal?: AbortSignal): Promise<SessionResponse>;
   redactText(text: string): string;
   readonly showSecrets: boolean;
+  readonly legacySecrets: boolean;
 };
 
 const MAX_REDIRECTS = 3;
@@ -311,7 +312,7 @@ export function exportSettingsRoute(pathname: string): boolean {
 // never reach the credential-export or token-exchange routes, on the first
 // hop and on every redirect.
 export function assertRawDestination(
-  profile: Pick<SelectedProfile, "kind" | "origin" | "apiVersion">, url: URL, surface: string, showSecrets = false,
+  profile: Pick<SelectedProfile, "kind" | "origin" | "apiVersion">, url: URL, surface: string, showSecrets = false, legacy = false,
 ): void {
   if (url.protocol !== "https:" || url.origin !== profile.origin || url.username || url.password
     || !canonicalApiPath(url.pathname).startsWith(versionPrefix(profile).toLowerCase())) {
@@ -320,6 +321,11 @@ export function assertRawDestination(
     ]);
   }
   const sensitive = sensitiveRoute(url.pathname, showSecrets);
+  if (sensitive && legacy) {
+    throw new AxiError("Refusing sensitive Vectra route", "OPERATION_BLOCKED", [
+      `Credential, token and secret routes stay blocked on every surface, including ${surface.toLowerCase()}`,
+    ]);
+  }
   if (sensitive === "credential") {
     throw new AxiError("Refusing the tool's own token route", "OPERATION_BLOCKED", [
       `The credential exchange stays blocked on every surface, including ${surface.toLowerCase()}`, "No credential was sent",
@@ -484,8 +490,9 @@ export function createSession(args: {
   transport: RawTransport;
 }): Session {
   const { profile, configPath, redactor, transport } = args;
-  const showSecrets = profileAccess(profile).showSecrets;
+  const { showSecrets, legacySecrets } = profileAccess(profile);
   redactor.showSecrets = showSecrets;
+  redactor.legacy = legacySecrets;
   const snapshot = { name: profile.name, kind: profile.kind, origin: profile.origin, apiVersion: profile.apiVersion,
     ...("applianceRelease" in profile && profile.applianceRelease ? { applianceRelease: profile.applianceRelease } : {}) };
   const credentials = credentialProvider({ profile, configPath, redactor, transport });
@@ -553,7 +560,7 @@ export function createSession(args: {
   // redacted and export settings keep their stricter redaction.
   async function requestPath(url: string, signal?: AbortSignal): Promise<SessionResponse> {
     let current = url;
-    assertRawDestination(profile, new URL(current), "Raw API reads", showSecrets);
+    assertRawDestination(profile, new URL(current), "Raw API reads", showSecrets, legacySecrets);
     ensureActive(signal);
     let authorization: string;
     try {
@@ -565,7 +572,7 @@ export function createSession(args: {
     for (let hops = 0; ; hops++) {
       ensureActive(signal);
       const target = new URL(current);
-      assertRawDestination(profile, target, "Raw API reads", showSecrets);
+      assertRawDestination(profile, target, "Raw API reads", showSecrets, legacySecrets);
       const response = await sendRaw(profile, configPath, redactor, transport,
         { method: "GET", url: current, headers: { Authorization: authorization, Accept: "application/json" },
           ...(signal ? { signal } : {}) });
@@ -595,7 +602,7 @@ export function createSession(args: {
     }
   }
 
-  return { profile: snapshot, request, resolveContinuation, requestPath, redactText: (text) => redactor.text(text), showSecrets,
+  return { profile: snapshot, request, resolveContinuation, requestPath, redactText: (text) => redactor.text(text), showSecrets, legacySecrets,
     diagnosticsForError: (error) => redactor.responseDiagnostics.forError(error) };
 }
 
@@ -730,6 +737,7 @@ export function createMutationSender(args: {
   // Secret values still resolve live from their environment references.
   const bound = { ...profile };
   redactor.showSecrets = profileAccess(profile).showSecrets;
+  redactor.legacy = profileAccess(profile).legacySecrets;
   const credentials = credentialProvider({ profile: bound, configPath, redactor, transport });
 
   async function send(

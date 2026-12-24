@@ -299,7 +299,7 @@ export async function main(argv = process.argv.slice(2), transport: RawTransport
   // One showSecrets notice, only when the output holds a hidden vendor value.
   function withNotice<T extends object>(output: T): T {
     const { value, hidden } = redactor.finish(output);
-    if (!hidden) return value;
+    if (!hidden || redactor.legacy) return value;
     const help = (value as { help?: unknown }).help;
     return Object.assign(value, { help: [...(Array.isArray(help) ? help : []), SHOW_SECRETS_HINT] });
   }

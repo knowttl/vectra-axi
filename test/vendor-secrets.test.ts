@@ -92,10 +92,29 @@ it("shows vendor secrets for an environment profile with VECTRA_AXI_SHOW_SECRETS
     .toMatchObject({ code: "CONFIG_INVALID", error: "Invalid VECTRA_AXI_SHOW_SECRETS boolean" });
 });
 
-it("keeps secrets hidden in a hosted run without a setting", async () => {
+// What main printed in a hosted run, and what this version must keep there
+// while showSecrets is absent. Explicit false follows the new rules, true shows.
+const hostedRead = { password: "vendor-password", access_key: 4242, client_id: "vendor-client", api_key: "", note: "ordinary" };
+const hostedWrite = { id: 9, api_key: "vendor-write-key", echo: "caller-input-secret" };
+it.each([
+  ["no setting", {}, { password: HIDDEN, access_key: 4242, client_id: HIDDEN, api_key: HIDDEN, note: "ordinary" }, 0,
+    { id: 9, api_key: "vendor-write-key", echo: "caller-input-secret" }, "Refusing sensitive Vectra route"],
+  ["showSecrets false", { showSecrets: false }, { password: HIDDEN, access_key: HIDDEN, client_id: HIDDEN, api_key: "", note: "ordinary" }, 1,
+    { id: 9, api_key: HIDDEN, echo: HIDDEN }, "Refusing a route that returns secrets while secrets are hidden"],
+  ["showSecrets true", { showSecrets: true }, hostedRead, 0,
+    { id: 9, api_key: "vendor-write-key", echo: HIDDEN }, undefined],
+] as const)("a hosted run with %s prints raw reads, raw write results and refusals as the table says", async (_, settings, read, notice, write, refusal) => {
   vi.stubEnv("VECTRA_AXI_HOSTED", "1");
-  const output = await run(["api", "get", "settings/future", "--profile", "lab"], fake(json(typed)).transport);
-  expect(output.result).toMatchObject({ api_key: HIDDEN, access_key: HIDDEN });
+  profiles({ ...settings, writes: { allowWrites: true, operations: [] } });
+  const output = await run(["api", "get", "settings/future", "--profile", "lab"], fake(json(hostedRead)).transport);
+  expect(output.result).toEqual(read);
+  expect(notices(output)).toHaveLength(notice);
+  const written = await run(["api", "post", "detections/7/notes", "--body", '{"password":"caller-input-secret"}', "--profile", "lab"],
+    fake(json(hostedWrite)).transport);
+  expect(written.response).toEqual(write);
+  const secretRoute = await run(["api", "get", "sensor_token", "--profile", "lab"], fake(json({ token: "vendor-sensor-token" })).transport);
+  if (refusal) expect(secretRoute).toMatchObject({ code: "OPERATION_BLOCKED", error: refusal });
+  else expect(secretRoute).toMatchObject({ result: { token: "vendor-sensor-token" } });
 });
 
 it("gives no notice when only empty or null values sit under secret fields", async () => {
@@ -210,6 +229,28 @@ it("fails closed on an invalid VECTRA_AXI_SHOW_SECRETS value with a file profile
   expect(await run(["api", "get", "settings/future", "--profile", "lab"], transport))
     .toMatchObject({ code: "CONFIG_INVALID", error: "Invalid VECTRA_AXI_SHOW_SECRETS boolean" });
   expect(calls).toEqual([]);
+});
+
+it("hides more vendor secret names and text forms, and searches a credentials object field by field", async () => {
+  const body = { scanner_key: "v1", linking_key: "v2", apiKey: "v3", bearer_token: "v4", tokens: ["v5"], passphrase: "v6",
+    scanner: { id: 1, key: "v7" }, other: { key: "kept" }, credentials: { username: "kept", password: "v8" },
+    note: "a?access_token=v9&b=2 Authorization: Bearer v10, X-ApiKeys: accessKey=v11\nnext https://blob.invalid/?sig=v12#frag" };
+  const output = await run(["api", "get", "settings/future", "--profile", "lab"], fake(json(body)).transport);
+  expect(output.result).toEqual({ scanner_key: HIDDEN, linking_key: HIDDEN, apiKey: HIDDEN, bearer_token: HIDDEN, tokens: HIDDEN, passphrase: HIDDEN,
+    scanner: { id: 1, key: HIDDEN }, other: { key: "kept" }, credentials: { username: "kept", password: HIDDEN },
+    note: `a?access_token=${HIDDEN}&b=2 Authorization: Bearer ${HIDDEN}, X-ApiKeys: ${HIDDEN}\nnext https://blob.invalid/?sig=${HIDDEN}#frag` });
+  expect(notices(output)).toHaveLength(1);
+});
+
+it("a truncated value never cuts a hidden value and still shows it as hidden", async () => {
+  for (const prefix of ["x".repeat(1190), "x".repeat(5000)]) {
+    const output = await run(["api", "get", "settings/future", "--profile", "lab"], fake(json({ note: `${prefix} AccountKey=vendor-account-key` })).transport);
+    const note = (output.result as { note: string }).note;
+    expect(note).toContain("(truncated,");
+    expect(note).toContain(HIDDEN);
+    expect(note).not.toContain("vendor-account-key");
+    expect(notices(output)).toHaveLength(1);
+  }
 });
 
 it("keeps private key blocks and JWTs hidden with showSecrets on", async () => {

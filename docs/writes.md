@@ -176,6 +176,8 @@ Set `showSecrets: true` in the profile, or `VECTRA_AXI_SHOW_SECRETS=true` for an
 This covers credential-named fields in raw reads, notification webhook URLs and tokens, syslog and Kafka export secrets, and raw reads of `/api/v2.5/sensor_token` and `/api/v2.5/settings/aws_connectors`, which are refused before sending while secrets are hidden.
 Private key blocks and JWTs stay hidden even with `showSecrets: true`.
 Write previews and the caller's own echoed input stay hidden either way.
+In a hosted run (`VECTRA_AXI_HOSTED=1`) without `showSecrets`, every answer, write result and refusal is printed exactly as before this setting existed, without the help line.
+In a hosted run `showSecrets: false` follows the rules above, and `showSecrets: true` shows the values.
 The profile's own token, client secret, Basic pair and access tokens are never shown, in plain, URL-encoded, JSON-escaped, base64 or base64url form, and the token exchange route stays refused on every surface.
 A hosted run without the setting keeps secrets hidden.
 

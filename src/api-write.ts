@@ -80,7 +80,7 @@ export function apiWriteRequest(leaf: ApiWriteLeaf, flags: ReadonlyMap<string, s
   };
 }
 
-export function apiUrl(profile: RouteProfile, path: string, rawQuery: string, surface: string, showSecrets = false): string {
+export function apiUrl(profile: RouteProfile, path: string, rawQuery: string, surface: string, showSecrets = false, legacy = false): string {
   const prefix = `/api/v${profile.apiVersion}/`;
   if (path.startsWith("/") && !path.startsWith(prefix)) {
     throw new AxiError(`Refusing API path outside ${prefix}`, "DESTINATION_DENIED", [
@@ -88,12 +88,12 @@ export function apiUrl(profile: RouteProfile, path: string, rawQuery: string, su
     ]);
   }
   const url = buildApiWriteUrl(profile, path, new URLSearchParams(rawQuery));
-  assertRawDestination(profile, url, surface, showSecrets);
+  assertRawDestination(profile, url, surface, showSecrets, legacy);
   return url.href;
 }
 
 export function apiWriteUrl(profile: SelectedProfile, request: ApiWriteRequest): string {
-  return apiUrl(profile, request.path, request.rawQuery, "Raw API writes", profileAccess(profile).showSecrets);
+  return apiUrl(profile, request.path, request.rawQuery, "Raw API writes", profileAccess(profile).showSecrets, profileAccess(profile).legacySecrets);
 }
 
 export function echoedApiUrl(profile: RouteProfile, redactor: Pick<SecretRedactor, "text">, path: string, rawQuery: string): string {
@@ -117,13 +117,16 @@ export async function runApiWrite(args: {
 }): Promise<Record<string, unknown>> {
   const { request, profile, redactor } = args;
   const url = apiWriteUrl(profile, request);
-  if (request.body !== undefined) redactor.callerSecrets(JSON.parse(request.body));
+  const legacy = profileAccess(profile).legacySecrets;
+  // Outside a hosted run without showSecrets, the caller's own input secrets never show in the answer.
+  if (request.body !== undefined && !legacy) redactor.callerSecrets(JSON.parse(request.body));
   const response = await sendPassthroughWrite({ profile, configPath: args.configPath, redactor,
     transport: args.transport, method: request.method, url, ...(request.body === undefined ? {} : { body: request.body }) });
   return {
     profile: profile.name,
     request: { method: request.method, url: echoedApiUrl(profile, redactor, request.path, request.rawQuery) },
     status: response.status,
-    response: redactor.credentialFields(response.body),
+    // A hosted run without showSecrets prints the answer as before.
+    response: legacy ? response.body : redactor.credentialFields(response.body),
   };
 }

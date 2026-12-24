@@ -3,6 +3,7 @@ import { z } from "zod";
 import { collect, collectionBudget, collectionLimit, resume } from "./collections.js";
 import { embeddedNoteSummary } from "./notes.js";
 import type { Session } from "./session.js";
+import { shorten } from "./redact.js";
 
 // READ-01: QUX detection list/show on the CORE-01 session and CORE-02
 // collection reader. Later slices reuse this file's shape: catalogue flags map
@@ -350,7 +351,8 @@ export async function runDetectionShow(
   const detail = Object.fromEntries(fields.filter((field) => Object.hasOwn(decoded, field))
     .map((field) => [field, decoded[field as keyof typeof decoded]]));
   const description = detail.description;
-  const truncated = !full && typeof description === "string" && description.length > DETECTION_TRUNCATE_AT;
+  const shortened = !full && typeof description === "string" ? shorten(description, DETECTION_TRUNCATE_AT) : undefined;
+  const truncated = shortened !== undefined;
   const summary = embeddedNoteSummary(body);
   const profile = session.profile.name;
   const help = [
@@ -363,7 +365,7 @@ export async function runDetectionShow(
     profile,
     ...detail,
     ...(truncated ? {
-      description: `${description.slice(0, DETECTION_TRUNCATE_AT)}\n... (truncated, ${description.length} chars total)`,
+      description: shortened,
     } : {}),
     ...(summary !== undefined ? { note_summary: summary } : {}),
     ...(help.length > 0 ? { help } : {}),

@@ -161,7 +161,7 @@ export function envBoolean(name: string, env: NodeJS.ProcessEnv = process.env): 
   throw new AxiError(`Invalid ${name} boolean`, "CONFIG_INVALID", ["Use 1, true, 0 or false"]);
 }
 
-export type Access = { writes: boolean; operations?: readonly string[]; rawWrites: boolean; showSecrets: boolean;
+export type Access = { writes: boolean; operations?: readonly string[]; rawWrites: boolean; showSecrets: boolean; legacySecrets: boolean;
   forcedReadOnly: boolean; hosted: boolean };
 
 /**
@@ -180,7 +180,7 @@ export function profileAccess(profile: Pick<SelectedProfile, "writes" | "showSec
     writes: !forcedReadOnly && !closed && (writes.allowWrites ?? !hosted) && (operations === undefined || operations.length > 0),
     ...(operations ? { operations: Object.freeze([...operations]) } : {}),
     rawWrites: !forcedReadOnly && (hosted || writes.allowWrites !== false),
-    showSecrets: !closed && profile.showSecrets === true, forcedReadOnly, hosted,
+    showSecrets: !closed && profile.showSecrets === true, legacySecrets: hosted && profile.showSecrets === undefined, forcedReadOnly, hosted,
   };
 }
 
