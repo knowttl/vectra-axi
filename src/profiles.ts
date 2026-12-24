@@ -118,7 +118,10 @@ export function loadConfig(explicit?: string, redactor?: SecretRedactor, verifyA
     }
   }
   const parsed = configSchema.safeParse(raw);
-  if (!parsed.success) {
+  // 0.1.15 refused a config with a partial write setting or an empty list, so a hosted run still does.
+  const partialWrites = parsed.success && envBoolean(HOSTED_ENV) && Object.values(parsed.data.profiles)
+    .some(({ writes }) => writes && (writes.allowWrites === undefined || !writes.operations?.length));
+  if (!parsed.success || partialWrites) {
     throw new AxiError("Invalid profile configuration: check token and clientSecret SecretRefs and profile fields", "CONFIG_INVALID", [
       "Use kind qux with apiVersion 2.5, or kind rux with apiVersion 3.4 and auth oauth; QUX auth token uses token, OAuth requires clientId and clientSecret",
       "Remove mixed OAuth/token fields, inline secrets, UI-login fields and TLS bypass settings; RUX has no token mode or appliance release",
@@ -180,7 +183,7 @@ export function profileAccess(profile: Pick<SelectedProfile, "writes" | "showSec
     writes: !forcedReadOnly && !closed && (writes.allowWrites ?? !hosted) && (operations === undefined || operations.length > 0),
     ...(operations ? { operations: Object.freeze([...operations]) } : {}),
     rawWrites: !forcedReadOnly && (hosted || writes.allowWrites !== false),
-    showSecrets: !closed && profile.showSecrets === true, legacySecrets: hosted && profile.showSecrets === undefined, forcedReadOnly, hosted,
+    showSecrets: !closed && profile.showSecrets === true, legacySecrets: hosted && (closed || profile.showSecrets === undefined), forcedReadOnly, hosted,
   };
 }
 

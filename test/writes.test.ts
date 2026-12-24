@@ -128,7 +128,7 @@ it("refuses before reading the current state, so nothing at all is sent", async 
 it("never suggests removing the operations list in a hosted run", async () => {
   vi.stubEnv("VECTRA_AXI_HOSTED", "1");
   const transport = vi.fn<RawTransport>().mockResolvedValue(ok({ id: 1 }));
-  for (const writesSetting of [{ allowWrites: true, operations: ["qux.fixture.write"] }, { allowWrites: true, operations: [] }, { allowWrites: false }]) {
+  for (const writesSetting of [{ allowWrites: true, operations: ["qux.fixture.write"] }, { allowWrites: false, operations: ["qux.fixture.write"] }]) {
     const { coordinator: writes } = coordinator({ profile: selected({ ...unsetProfile, writes: writesSetting }), transport });
     const refused = await writes.execute({ ...mutation, operation: "qux.other.write" }, { execute: true, readState }).catch((error: unknown) => error);
     expect(refused).toMatchObject({ suggestions: expect.any(Array) });

@@ -524,7 +524,8 @@ export function createSession(args: {
         const exportSettings = /^qux\.setting\.(syslog|kafka)\.show$/.test(operation);
         return { status: 200, body: exportSettings && (preview || !showSecrets) ? redactExportSettings(body, redactor, !preview)
           : redactor.payload(body, preview ? { hide: true, mark: false } : {}),
-          ...(typeof next === "string" ? { next: linkHoldsOwn(next, redactor) ? REFUSED_LINK : next } : {}),
+          // A legacy run follows the redacted link, as 0.1.15 did, so no printed cursor carries a hidden value.
+          ...(typeof next === "string" && linkHoldsOwn(next, redactor) ? { next: REFUSED_LINK } : typeof next === "string" && !legacySecrets ? { next } : {}),
           ...(exportSettings || operation.endsWith(".triage-rule.show") ? { bodyDigest: resourceDigest(body) } : {}) };
       }
       if (!response.location) {

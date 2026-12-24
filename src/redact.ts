@@ -49,24 +49,82 @@ const KEY_MATERIAL = /-----BEGIN [A-Z0-9 ]+-----/;
 const PRIVATE_KEY_BEGIN = /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----/g;
 const PRIVATE_KEY_END = /-----END (?:[A-Z]+ )*PRIVATE KEY-----/g;
 
+// A place in a text to hide. Overlapping places are replaced once, by the replacement of the weightiest.
+type Hit = { start: number; end: number; replacement: string; weight: number };
+
+const joinHits = (hits: Hit[]): Hit[] => {
+  const joined: Hit[] = [];
+  for (const hit of hits.sort((a, b) => a.start - b.start)) {
+    const last = joined.at(-1);
+    if (!last || hit.start >= last.end) { joined.push({ ...hit }); continue; }
+    last.end = Math.max(last.end, hit.end);
+    if (hit.weight > last.weight) Object.assign(last, { weight: hit.weight, replacement: hit.replacement });
+  }
+  return joined;
+};
+
+function replaceHits(text: string, hits: Hit[], replacement = (hit: Hit): string => hit.replacement): string {
+  if (hits.length === 0) return text;
+  let result = "", from = 0;
+  for (const hit of joinHits(hits)) {
+    result += text.slice(from, hit.start) + replacement(hit);
+    from = hit.end;
+  }
+  return result + text.slice(from);
+}
+
+// Hidden text for the rules that follow: of the same length, so every place
+// they find is a place in the original, and matched as a placeholder is.
+const MASK = "\u{F8FE}";
+const maskHits = (text: string, hits: Hit[]): string => replaceHits(text, hits, ({ start, end }) => MASK.repeat(end - start));
+
+// `seen` is the same text with what is already hidden masked.
+type Finder = (text: string, seen?: string) => Hit[];
+const hidden = (start: number, end: number, replacement = REDACTED, weight = end - start): Hit => ({ start, end, replacement, weight });
+
 // Each private key block ends at the first END marker after it. Once no END
 // marker follows, none can follow a later BEGIN either, so the scan stops:
 // one pass, linear in the text.
-export function redactPrivateKeys(text: string): string {
-  const begin = new RegExp(PRIVATE_KEY_BEGIN), close = new RegExp(PRIVATE_KEY_END);
-  let result = "", end = 0;
+const findPrivateKeys: Finder = (text) => {
+  const begin = new RegExp(PRIVATE_KEY_BEGIN), close = new RegExp(PRIVATE_KEY_END), hits: Hit[] = [];
   for (let match = begin.exec(text); match !== null; match = begin.exec(text)) {
     close.lastIndex = begin.lastIndex;
     if (!close.test(text)) break;
-    result += text.slice(end, match.index) + REDACTED;
-    end = begin.lastIndex = close.lastIndex;
+    hits.push(hidden(match.index, close.lastIndex));
+    begin.lastIndex = close.lastIndex;
   }
-  return result + text.slice(end);
-}
+  return hits;
+};
 
-export function redactJwts(text: string): string {
-  return text.replace(/\beyJ[\w-]+(\.[\w-]+\.[\w-]+)?/g, (run, rest?: string) => rest === undefined ? run : REDACTED);
-}
+const JWT = /\beyJ[\w-]+(\.[\w-]+\.([\w-]+))?/g;
+const findJwts: Finder = (text) => {
+  const hits: Hit[] = [];
+  for (const { 0: run, 1: rest, index } of text.matchAll(JWT)) if (rest !== undefined) hits.push(hidden(index, index + run.length));
+  return hits;
+};
+
+// Finds exactly what /\beyJ[\w-]+\.[\w-]+\.[\w-]+\b/g of 0.1.15 found, in one
+// pass: a JWT ends at a word character, and one that cannot may start again
+// at its second part.
+const findMainJwts: Finder = (text) => {
+  const jwt = new RegExp(JWT), hits: Hit[] = [];
+  for (let match = jwt.exec(text); match !== null; match = jwt.exec(text)) {
+    const [run, rest, last] = match;
+    if (rest === undefined || last === undefined) continue;
+    let end = match.index + run.length;
+    const lastStart = end - last.length;
+    while (end > lastStart && text[end - 1] === "-") end--;
+    if (end > lastStart) hits.push(hidden(match.index, end));
+    jwt.lastIndex = end > lastStart ? end : match.index + run.length - rest.length;
+  }
+  return hits;
+};
+
+export const redactPrivateKeys = (text: string): string => replaceHits(text, findPrivateKeys(text));
+export const redactJwts = (text: string): string => replaceHits(text, findJwts(text));
+
+// The forms every registered secret has: plain, JSON-escaped and percent-encoded.
+const plainForms = (secret: string): string[] => [secret, JSON.stringify(secret).slice(1, -1), ...secret.isWellFormed() ? [encodeURIComponent(secret)] : []];
 
 // A form to find in text. Its percent escapes match with their hex digits in
 // any case, every other character exactly. The search looks for the longest
@@ -105,13 +163,16 @@ function formAt(text: string, at: number, form: Form): boolean {
 
 // Registered forms by the first characters of their anchor, then by its length
 // and the anchor itself. One pass over a text finds every form, however many
-// are registered. A form with a shorter anchor is searched on its own.
+// are registered and however short they are. An exact index matches percent
+// escapes only in the registered case.
 const GRAM = 8;
+type Entry = { form: Form; order: number };
+type Place = { start: number; end: number; order: number; replacement: string };
 
 class FormIndex {
   private readonly forms = new Map<string, string>();
-  private readonly grams = new Map<string, Map<number, Map<string, Form[]>>>();
-  private readonly short: Form[] = [];
+  private readonly grams = new Map<number, Map<string, Map<number, Map<string, Entry[]>>>>();
+  constructor(private readonly exact = false) {}
 
   get(text: string): string | undefined {
     return this.forms.get(text);
@@ -121,48 +182,44 @@ class FormIndex {
     const known = this.forms.has(text);
     this.forms.set(text, replacement);
     if (known) return;
-    const form = compileForm(text);
-    if (form.anchor.length < GRAM) {
-      this.short.push(form);
-      return;
-    }
-    const gram = form.anchor.slice(0, GRAM), lengths = this.grams.get(gram) ?? new Map<number, Map<string, Form[]>>();
-    const anchors = lengths.get(form.anchor.length) ?? new Map<string, Form[]>();
-    anchors.set(form.anchor, [...anchors.get(form.anchor) ?? [], form]);
-    this.grams.set(gram, lengths.set(form.anchor.length, anchors));
+    const form = this.exact ? { text, anyCase: new Set<number>(), anchor: text, offset: 0 } : compileForm(text);
+    const size = Math.min(GRAM, form.anchor.length), gram = form.anchor.slice(0, size);
+    const grams = this.grams.get(size) ?? new Map<string, Map<number, Map<string, Entry[]>>>();
+    const lengths = grams.get(gram) ?? new Map<number, Map<string, Entry[]>>();
+    const anchors = lengths.get(form.anchor.length) ?? new Map<string, Entry[]>();
+    const entries = anchors.get(form.anchor) ?? [];
+    entries.push({ form, order: this.forms.size });
+    this.grams.set(size, grams.set(gram, lengths.set(form.anchor.length, anchors.set(form.anchor, entries))));
   }
 
-  // Every place a form stands, with overlapping places joined. The longest form in a joined place decides its replacement.
-  spans(text: string): Span[] {
-    const found: Span[] = [];
-    const add = (form: Form, at: number): void => {
-      const start = at - form.offset;
-      if (!formAt(text, start, form)) return;
-      const length = form.text.length, replacement = this.forms.get(form.text)!;
-      found.push({ start, end: start + length, length, replacement, own: replacement === REDACTED });
-    };
-    if (this.grams.size > 0) for (let at = 0; at + GRAM <= text.length; at++) {
-      const lengths = this.grams.get(text.slice(at, at + GRAM));
-      if (lengths) for (const [length, anchors] of lengths) for (const form of anchors.get(text.slice(at, at + length)) ?? []) add(form, at);
-    }
-    for (const form of this.short) for (let at = text.indexOf(form.anchor); at !== -1; at = text.indexOf(form.anchor, at + 1)) add(form, at);
-    if (found.length > 1) found.sort((a, b) => a.start - b.start);
-    const joined: Span[] = [];
-    for (const span of found) {
-      const last = joined.at(-1);
-      if (!last || span.start >= last.end) joined.push(span);
-      else {
-        last.end = Math.max(last.end, span.end);
-        last.own ||= span.own;
-        if (span.length > last.length) Object.assign(last, { length: span.length, replacement: span.replacement });
+  // Every place a form stands, also where forms overlap.
+  places(text: string): Place[] {
+    const found: Place[] = [];
+    for (const [size, grams] of this.grams) for (let at = 0; at + size <= text.length; at++) {
+      const lengths = grams.get(text.slice(at, at + size));
+      if (lengths) for (const [length, anchors] of lengths) for (const { form, order } of anchors.get(text.slice(at, at + length)) ?? []) {
+        const start = at - form.offset;
+        if (formAt(text, start, form)) found.push({ start, end: start + form.text.length, order, replacement: this.forms.get(form.text)! });
       }
     }
-    return joined;
+    return found;
   }
 }
 
-// `own` says the tool's credential or the caller's secret stands in it, also under a longer vendor value.
-type Span = { start: number; end: number; length: number; replacement: string; own: boolean };
+const placeHit = ({ start, end, replacement }: Place): Hit => hidden(start, end, replacement);
+
+// The places 0.1.15 replaced: the longest form first, then in the order of
+// registration, each only in text that no earlier one took. A taken place is
+// at least as long as the next one, so one that overlaps it covers an end.
+function longestFirst(text: string, places: Place[]): Hit[] {
+  const taken = new Uint8Array(text.length), hits: Hit[] = [];
+  for (const place of [...places].sort((a, b) => b.end - b.start - (a.end - a.start) || a.order - b.order || a.start - b.start)) {
+    if (taken[place.start] || taken[place.end - 1]) continue;
+    taken.fill(1, place.start, place.end);
+    hits.push(placeHit(place));
+  }
+  return hits;
+}
 
 // Names a multi-value pattern such as X-ApiKeys: may carry before a placeholder.
 const KNOWN_NAME = /^(?:accesskey|secretkey|token|(?:access|id|refresh|auth)_token|password|accountkey|sig)$/i;
@@ -175,7 +232,7 @@ const KNOWN_NAME = /^(?:accesskey|secretkey|token|(?:access|id|refresh|auth)_tok
 const alreadyHidden = (value: string, parts: boolean): boolean => {
   const exact = (text: string): boolean => {
     const bare = text.length > 1 && (text[0] === "\"" || text[0] === "'") && text.at(-1) === text[0] ? text.slice(1, -1) : text;
-    return bare === REDACTED || bare === VENDOR_MARK;
+    return bare === REDACTED || bare === VENDOR_MARK || ALL_MASKED.test(bare);
   };
   if (!parts) return exact(value);
   const pieces = value.split(/[\s;,]+/).filter(Boolean);
@@ -184,6 +241,32 @@ const alreadyHidden = (value: string, parts: boolean): boolean => {
     return exact(piece) || at > 0 && KNOWN_NAME.test(piece.slice(0, at)) && exact(piece.slice(at + 1));
   });
 };
+
+const ALL_MASKED = new RegExp(`^${MASK}+$`);
+
+// What a text pattern matches after the name in its first group. In the rules
+// of 0.1.15 (`main`) a value that is already hidden counts as well.
+const findText = (pattern: RegExp, marker: string, main: boolean): Finder => (text, seen = text) => {
+  const hits: Hit[] = [];
+  for (const { 0: match, 1: prefix = "", index } of text.matchAll(pattern)) {
+    const start = index + prefix.length, end = index + match.length;
+    if (main || !alreadyHidden(seen.slice(start, end), /^X-ApiKeys/i.test(prefix))) hits.push(hidden(start, end, marker, Infinity));
+  }
+  return hits;
+};
+
+// Runs the finders in turn, as the released versions did. Each one sees what
+// an earlier one hid as masked text.
+function findInTurn(text: string, first: Hit[], finders: readonly Finder[]): { hits: Hit[]; masked: string } {
+  const hits = [...first];
+  let masked = maskHits(text, first);
+  for (const find of finders) {
+    const found = find(masked);
+    for (const hit of found) hits.push(hit);
+    masked = maskHits(masked, found);
+  }
+  return { hits, masked };
+}
 
 const present = (value: unknown): boolean => value !== null && value !== undefined && value !== "" && value !== REDACTED;
 
@@ -248,7 +331,8 @@ function markPieces(text: string): { text: string; found: boolean } {
 }
 
 // Only values long enough to be unambiguous are registered for text
-// replacement. Shorter ones are redacted by field name alone.
+// replacement. Shorter ones are redacted by field name alone. The rules of
+// 0.1.15, which a hosted run keeps, register values of any length.
 const MIN_REGISTERED_SECRET = 8;
 
 export type VendorSecretOptions = { hide?: boolean; mark?: boolean };
@@ -265,6 +349,9 @@ export class SecretRedactor {
   // rules and no notice.
   legacy = false;
   private readonly secrets = new FormIndex();
+  // The forms 0.1.15 registered: its own credentials without the base64
+  // forms, and secret values of any length. Read only in a legacy run.
+  private readonly mainSecrets = new FormIndex(true);
   private readonly notificationStates = new Map<string, string>();
 
   // Keep secret-only changes visible to the pre-send check without exposing raw state.
@@ -282,6 +369,7 @@ export class SecretRedactor {
       && typeof record.id === "string") {
       this.notificationStates.set(record.id, createHash("sha256").update(JSON.stringify(value)).digest("hex"));
     }
+    const keepMain = (secret: string): void => { if (register) this.registerMain(secret); };
     const keep = (secret: string): void => {
       if (!register || secret.length < MIN_REGISTERED_SECRET) return;
       if (mark) this.register(secret, VENDOR_MARK);
@@ -291,15 +379,18 @@ export class SecretRedactor {
       if (key === "destination_params" && child && typeof child === "object") {
         const params = child as Record<string, unknown>;
         if (typeof params.url === "string") {
+          keepMain(params.url);
           keep(params.url);
           try {
             const url = new URL(params.url);
-            keep(url.username);
-            keep(url.password);
-            for (const token of url.searchParams.values()) keep(token);
+            for (const secret of [url.username, url.password, ...url.searchParams.values()]) {
+              keepMain(secret);
+              keep(secret);
+            }
           } catch { /* Malformed webhook URLs are still registered in full. */ }
         }
       }
+      if (typeof child === "string" && MAIN_SECRET_FIELD.test(key)) keepMain(child);
       if (typeof child === "string" && (this.legacy || inParams) && MAIN_SECRET_FIELD.test(key) || !this.legacy && (secretNamed(key, child) || PAYLOAD_FIELD.test(key) && (typeof child === "string" || typeof child === "number"))) keep(String(child));
       this.notificationSecrets(child, inParams || key === "destination_params", register, mark);
     }
@@ -314,8 +405,15 @@ export class SecretRedactor {
     }
   }
 
+  // The tool's own credential and the caller's own secrets.
   add(secret: string | undefined): void {
+    this.registerMain(secret);
     this.register(secret, REDACTED);
+  }
+
+  private registerMain(secret: string | undefined): void {
+    if (!secret || secret === REDACTED) return;
+    for (const form of plainForms(secret)) this.mainSecrets.set(form, REDACTED);
   }
 
   // The caller's own secrets and the tool's credential win over a vendor
@@ -323,7 +421,7 @@ export class SecretRedactor {
   private register(secret: string | undefined, replacement: string): void {
     // A placeholder is no secret, and registering it would mark values that are already hidden.
     if (!secret || secret === REDACTED) return;
-    for (const form of [secret, JSON.stringify(secret).slice(1, -1), ...secret.isWellFormed() ? [encodeURIComponent(secret)] : []]) {
+    for (const form of plainForms(secret)) {
       if (this.secrets.get(form) !== REDACTED) this.secrets.set(form, replacement);
     }
   }
@@ -331,8 +429,10 @@ export class SecretRedactor {
   // Base64 and base64url forms of the tool's own credential, in each of the
   // three byte alignments, so they are found inside longer encoded text too,
   // also URL-encoded or JSON-escaped.
-  addCredential(secret: string | undefined): void {
-    this.add(secret);
+  // `main` says 0.1.15 registered it too.
+  addCredential(secret: string | undefined, main = true): void {
+    if (main) this.add(secret);
+    else this.register(secret, REDACTED);
     if (!secret || secret.length < MIN_REGISTERED_SECRET) return;
     const bytes = Buffer.from(secret);
     for (const offset of [0, 1, 2]) {
@@ -345,17 +445,28 @@ export class SecretRedactor {
   }
 
   text(value: string): string {
-    let result = "", from = 0;
-    for (const { start, end, replacement } of this.secrets.spans(value)) {
-      result += value.slice(from, start) + replacement;
-      from = end;
+    return this.replace(value, this.registered(value));
+  }
+
+  private registered(value: string): Hit[] {
+    const hits = this.secrets.places(value).map(placeHit);
+    if (this.legacy) for (const place of this.mainSecrets.places(value)) hits.push(placeHit(place));
+    return hits;
+  }
+
+  // A placeholder that already stands in the text stays whole when a short
+  // secret matches a part of it.
+  private replace(value: string, hits: Hit[]): string {
+    if (hits.length === 0) return value;
+    for (const [token, weight] of [[REDACTED, 0], [VENDOR_MARK, Infinity]] as const) {
+      for (let at = value.indexOf(token); at !== -1; at = value.indexOf(token, at + token.length)) hits.push(hidden(at, at + token.length, token, weight));
     }
-    return result + value.slice(from);
+    return replaceHits(value, hits, ({ replacement }) => this.legacy ? REDACTED : replacement);
   }
 
   // Whether the text holds the tool's own credential or the caller's own secret.
   holdsOwn(value: string): boolean {
-    return this.secrets.spans(value).some(({ own }) => own);
+    return this.secrets.places(value).some(({ replacement }) => replacement === REDACTED);
   }
 
   value(value: unknown): unknown {
@@ -371,7 +482,7 @@ export class SecretRedactor {
   // recorded only when a real value was hidden. The tool's own or the
   // caller's secret stays the plain placeholder.
   hide(child: unknown, mark = true): string {
-    return mark && present(child) && !(typeof child === "string" && !child.includes(VENDOR_MARK) && this.text(child) === REDACTED) ? VENDOR_MARK : REDACTED;
+    return mark && !this.legacy && present(child) && !(typeof child === "string" && !child.includes(VENDOR_MARK) && this.text(child) === REDACTED) ? VENDOR_MARK : REDACTED;
   }
 
   // Service payloads carry unknown secrets as well as registered credentials.
@@ -382,13 +493,7 @@ export class SecretRedactor {
   }
 
   private vendorPayload(value: unknown, hide: boolean, mark: boolean): unknown {
-    if (typeof value === "string") {
-      const text = redactJwts(redactPrivateKeys(this.text(value)));
-      if (!hide) return text;
-      const marker = mark ? VENDOR_MARK : REDACTED;
-      return (this.legacy ? MAIN_TEXT_SECRETS : TEXT_SECRETS).reduce((result, pattern) => result.replace(pattern,
-        (match, prefix: string) => !this.legacy && alreadyHidden(match.slice(prefix.length), /^X-ApiKeys/i.test(prefix)) ? match : `${prefix}${marker}`), text);
-    }
+    if (typeof value === "string") return this.vendorText(value, hide, mark ? VENDOR_MARK : REDACTED);
     if (Array.isArray(value)) return value.map((child) => this.vendorPayload(child, hide, mark));
     // The added names hide only a value that is present, as the earlier names never needed to.
     // A hosted run without showSecrets hides every string 0.1.15 hid by its name.
@@ -397,6 +502,23 @@ export class SecretRedactor {
     if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, child]) => [this.text(key),
       hide && secret(key, child) ? this.hide(child, mark) : this.vendorPayload(child, hide, mark)]));
     return value;
+  }
+
+  // Every rule searches the original text and everything any of them finds is
+  // hidden, so one rule can never take away text another one needs. The rules
+  // also run in turn on masked text, as the released versions ran them: with
+  // the forms registered today, and in a legacy run with those of 0.1.15.
+  private vendorText(text: string, hide: boolean, marker: string): string {
+    const patterns = !hide ? [] : (this.legacy ? MAIN_TEXT_SECRETS : TEXT_SECRETS).map((pattern) => findText(pattern, marker, this.legacy));
+    const { hits, masked } = findInTurn(text, this.secrets.places(text).map(placeHit), [findPrivateKeys, findJwts, ...patterns]);
+    const add = (found: Hit[]): void => { for (const hit of found) hits.push(hit); };
+    for (const find of [findPrivateKeys, findJwts, findMainJwts, ...patterns]) add(find(text, masked).filter(({ start, end }) => !ALL_MASKED.test(masked.slice(start, end))));
+    if (this.legacy) {
+      const places = this.mainSecrets.places(text);
+      add(places.map(placeHit));
+      add(findInTurn(text, longestFirst(text, places), [findPrivateKeys, findMainJwts, ...patterns]).hits);
+    }
+    return this.replace(text, hits);
   }
 
   // Raw reads: the payload rules plus every credential-named field, and a

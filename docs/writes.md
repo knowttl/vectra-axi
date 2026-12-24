@@ -127,6 +127,7 @@ To limit a profile to tag replacement, for example:
 
 When Artium hosts the tool it sets `VECTRA_AXI_HOSTED=1`.
 A hosted run keeps the earlier closed defaults: named writes need `writes.allowWrites: true` and a `writes.operations` list, an environment profile cannot write, and raw writes follow `VECTRA_AXI_READ_ONLY` only.
+It also keeps what 0.1.15 refused: a config whose `writes` setting lacks `allowWrites` or has no operation in its list is invalid, and `api get` reads by `--operation` only, so a `<route>` is an unexpected argument.
 
 | Operation pattern | Supported scope |
 | --- | --- |
@@ -182,7 +183,9 @@ A number is hidden only under a credential name that ends in a secret word, such
 Private key blocks and JWTs stay hidden even with `showSecrets: true`.
 Write previews and the caller's own echoed input stay hidden either way.
 In a hosted run (`VECTRA_AXI_HOSTED=1`) without `showSecrets`, every answer, write result and refusal is printed as before this setting existed, without the help line.
-There every string under a field name that contains `token`, `secret`, `password` or `authorization` is hidden at any depth, as in 0.1.15, and so is each echo of such a value of 8 or more characters.
+There every string under a field name that contains `token`, `secret`, `password` or `authorization` is hidden at any depth, as in 0.1.15, and so is each echo of such a value, however short it is.
+A hosted run also hides everything else 0.1.15 hid: both sets of rules search the original text, and what either finds is hidden.
+Paging there follows the vendor's next link with those values hidden, so no printed cursor carries one.
 In a hosted run `showSecrets: false` follows the rules above, and `showSecrets: true` shows the values.
 The profile's own token, client secret, Basic pair and access tokens are never shown, in plain, URL-encoded, JSON-escaped, base64 or base64url form, and the token exchange route stays refused on every surface.
 

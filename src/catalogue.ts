@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { AxiError } from "axi-sdk-js";
 import { inventorySchema } from "./inventory/schema.js";
+import { envBoolean, HOSTED_ENV } from "./profiles.js";
 
 export const DESCRIPTION = "Vectra AI QUX and RUX CLI for agents and the humans running them, with bounded reads, gated named writes and a raw API write passthrough.";
 
@@ -30,9 +31,15 @@ const exclusiveFlags = [["help", "profile"], ["all", "limit"]] as const;
 
 type Argument = { name: string; description: string };
 
+// Access texts, and what a hosted run says instead, where the host decides access.
+const ROLE_DECIDES = "The credential's role decides it, and VECTRA_AXI_READ_ONLY=1 refuses it.";
+const HOST_DECIDES = "Set VECTRA_AXI_READ_ONLY=1 to disable writes.";
+const EXECUTE = "Send the mutation, previewing by default, within the profile's optional write restrictions";
+const HOSTED_EXECUTE = "Send the mutation; default preview only; requires hand-edited profile opt-in and allowlist";
+
 function apiWriteEntry(method: string, examples: readonly string[]) {
   return {
-    description: `Send one raw ${method} to a permitted API path on the selected QUX or RUX profile. The credential's role decides it, and VECTRA_AXI_READ_ONLY=1 refuses it.`,
+    description: `Send one raw ${method} to a permitted API path on the selected QUX or RUX profile. ${ROLE_DECIDES}`,
     argument: { name: "path", description: "API path under /api/v<version>/, absolute or relative to it, without a query string (required)" },
     flags: {
       ...globals,
@@ -43,12 +50,14 @@ function apiWriteEntry(method: string, examples: readonly string[]) {
   } as const;
 }
 
-export const catalogue: Readonly<Record<string, {
+type Entry = {
   description: string;
   argument?: Argument;
   flags: Readonly<Record<string, Flag>>;
   examples: readonly string[];
-}>> = {
+};
+
+export const catalogue: Readonly<Record<string, Entry>> = {
   home: {
     description: "Show up to five live active detections for the selected QUX/RUX profile; also the no-arguments view",
     flags: globals,
@@ -1000,7 +1009,7 @@ export const catalogue: Readonly<Record<string, {
       ...globals,
       device: { kind: "value", valueName: "serial", description: "Device serial (required)" },
       value: { kind: "value", valueName: "true|false", description: "Desired enablement (required); changing state causes a reboot; enabling requires a valid Match licence" },
-      execute: { kind: "boolean", description: "Send the mutation, previewing by default, within the profile's optional write restrictions" },
+      execute: { kind: "boolean", description: EXECUTE },
       "dry-run": { kind: "boolean", description: "Preview without sending (default)" },
       confirm: { kind: "value", valueName: "target", description: "Exact preview target required with --execute" },
     },
@@ -1011,7 +1020,7 @@ export const catalogue: Readonly<Record<string, {
     flags: {
       ...globals,
       file: { kind: "value", valueName: "path", description: "Regular ruleset file path only, never stdin; maximum 5000000 bytes; preview and journal contain metadata only (required)" },
-      execute: { kind: "boolean", description: "Send the mutation, previewing by default, within the profile's optional write restrictions" },
+      execute: { kind: "boolean", description: EXECUTE },
       "dry-run": { kind: "boolean", description: "Preview without sending (default)" },
       confirm: { kind: "value", valueName: "target", description: "Exact preview target required with --execute" },
     },
@@ -1022,7 +1031,7 @@ export const catalogue: Readonly<Record<string, {
     flags: {
       ...globals,
       uuid: { kind: "value", valueName: "uuid", description: "Ruleset UUID (required)" },
-      execute: { kind: "boolean", description: "Send the mutation, previewing by default, within the profile's optional write restrictions" },
+      execute: { kind: "boolean", description: EXECUTE },
       "dry-run": { kind: "boolean", description: "Preview without sending (default)" },
       confirm: { kind: "value", valueName: "target", description: "Exact preview target required with --execute" },
     },
@@ -1034,7 +1043,7 @@ export const catalogue: Readonly<Record<string, {
       ...globals,
       device: { kind: "value", valueName: "serial", description: "Device serial (required)" },
       uuid: { kind: "value", valueName: "uuid", description: "Ruleset UUID (required)" },
-      execute: { kind: "boolean", description: "Send the mutation, previewing by default, within the profile's optional write restrictions" },
+      execute: { kind: "boolean", description: EXECUTE },
       "dry-run": { kind: "boolean", description: "Preview without sending (default)" },
       confirm: { kind: "value", valueName: "target", description: "Exact preview target required with --execute" },
     },
@@ -1046,7 +1055,7 @@ export const catalogue: Readonly<Record<string, {
       ...globals,
       device: { kind: "value", valueName: "serial", description: "Device serial (required)" },
       uuid: { kind: "value", valueName: "uuid", description: "Ruleset UUID (required)" },
-      execute: { kind: "boolean", description: "Send the mutation, previewing by default, within the profile's optional write restrictions" },
+      execute: { kind: "boolean", description: EXECUTE },
       "dry-run": { kind: "boolean", description: "Preview without sending (default)" },
       confirm: { kind: "value", valueName: "target", description: "Exact preview target required with --execute" },
     },
@@ -1642,6 +1651,36 @@ export const catalogue: Readonly<Record<string, {
   },
 };
 
+// The host decides access in a hosted run, so `api get` keeps the 0.1.15 grammar there:
+// a catalogued operation only, and a <route> is an unexpected argument.
+const hostedApiGet: Entry = {
+  description: "Read one allowlisted GET operation by inventory ID with its recorded query and field policy",
+  flags: {
+    ...globals,
+    operation: { kind: "value", valueName: "id", description: "Reviewed operation ID to read, for example qux.detection.list (required)" },
+    path: { kind: "value", valueName: "pairs", description: "Route template bindings as name=value pairs joined with &" },
+    query: { kind: "value", valueName: "pairs", description: "Server-side filters as name=value pairs joined with &" },
+    fields: { kind: "value", valueName: "list", description: "Comma-separated projection over the operation's recorded fields" },
+    limit: { kind: "value", valueName: "rows", description: "Row window for collection reads; default 100" },
+    cursor: { kind: "value", valueName: "cursor", description: "Resume a capped collection read with its original operation and filters" },
+    full: { kind: "boolean", description: "Show complete long text; default previews truncated values" },
+  },
+  examples: [
+    "vectra-axi api get --profile <name> --operation qux.detection.list --query state=active --limit 20",
+    "vectra-axi api get --profile <name> --operation qux.detection.show --path id=42",
+    "vectra-axi api get --profile <name> --operation rux.detection.list --fields id,state",
+  ],
+};
+
+function entryOf(leaf: string): Entry | undefined {
+  if (!Object.hasOwn(catalogue, leaf)) return undefined;
+  const entry = catalogue[leaf]!;
+  if (!envBoolean(HOSTED_ENV)) return entry;
+  if (leaf === "api get") return hostedApiGet;
+  return { ...entry, description: entry.description.replace(ROLE_DECIDES, HOST_DECIDES), flags: entry.flags.execute?.description === EXECUTE
+    ? { ...entry.flags, execute: { ...entry.flags.execute, description: HOSTED_EXECUTE } } : entry.flags };
+}
+
 function flagSyntax(name: string, flag: Flag): string {
   return `--${name}${flag.kind === "value" ? ` <${flag.valueName}>` : ""}`;
 }
@@ -1652,7 +1691,7 @@ function childCommands(path = ""): Record<string, string> {
     .filter((leaf) => leaf.startsWith(prefix))
     .map((leaf) => {
       const child = `${prefix}${leaf.slice(prefix.length).split(" ")[0]}`;
-      return [child, catalogue[child]?.description ?? `Explore ${child} commands`];
+      return [child, entryOf(child)?.description ?? `Explore ${child} commands`];
     }));
 }
 
@@ -1671,7 +1710,7 @@ export function listPaging(leaf: string): string | undefined {
 }
 
 export function help(leaf?: string): Record<string, unknown> {
-  const entry = leaf !== undefined && Object.hasOwn(catalogue, leaf) ? catalogue[leaf] : undefined;
+  const entry = leaf === undefined ? undefined : entryOf(leaf);
   const children = childCommands(leaf);
   const group = leaf !== undefined && Object.keys(children).length > 0;
   return {
@@ -1682,7 +1721,7 @@ export function help(leaf?: string): Record<string, unknown> {
       ...(listPaging(leaf!) ? { pagination: listPaging(leaf!) } : {}),
     } : {
       description: DESCRIPTION,
-      commands: Object.fromEntries(Object.entries(catalogue).map(([name, entry]) => [name, entry.description])),
+      commands: Object.fromEntries(Object.keys(catalogue).map((name) => [name, entryOf(name)!.description])),
       version: "-v, -V, --version: Bare flag only; print version",
     }),
     ...(leaf === undefined || entry?.flags.cursor ? {
@@ -1711,7 +1750,7 @@ export function parseInvocation(argv: readonly string[]): {
     : triple !== undefined && Object.hasOwn(catalogue, triple) ? triple
     : pair !== undefined && (Object.hasOwn(catalogue, pair) || Object.keys(childCommands(pair)).length) ? pair
     : argv[0]!;
-  const entry = Object.hasOwn(catalogue, leaf) ? catalogue[leaf]! : undefined;
+  const entry = entryOf(leaf);
   const children = childCommands(leaf);
   const group = Object.keys(children).length > 0;
   const scope = entry || group ? leaf : undefined;

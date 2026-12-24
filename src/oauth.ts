@@ -42,7 +42,7 @@ export function oauthCredentials(
     const secret = resolveSecret(profile, redactor);
     const authorization = `Basic ${Buffer.from(`${clientId}:${secret}`, "utf8").toString("base64")}`;
     redactor.addCredential(authorization.slice("Basic ".length));
-    redactor.addCredential(`${clientId}:${secret}`);
+    redactor.addCredential(`${clientId}:${secret}`, false);
     const tls = tlsOptions(profile, configPath);
     const exchange = async (grant: Parameters<TokenTransport>[0]["body"]) => {
       const started = Date.now();

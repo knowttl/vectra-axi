@@ -78,6 +78,8 @@ export function rawAllowed(operation: CapabilityOperation): boolean {
 export function rawOperation(flags: ReadonlyMap<string, string | boolean>): CapabilityOperation {
   const raw = flags.get("operation");
   if (typeof raw !== "string" || !raw.trim()) {
+    if (envBoolean(HOSTED_ENV)) invalid("api get requires --operation <id>",
+      "Pass a reviewed operation ID, for example --operation qux.detection.list", "See docs/coverage.md for the allowlisted operations");
     invalid("api get requires a <route> argument or --operation <id>",
       "Pass an API path, for example vectra-axi api get /api/v2.5/detections --query state=active",
       "Or pass a reviewed operation ID, for example --operation qux.detection.list");
