@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.2.0](https://github.com/knowttl/vectra-axi/compare/v0.1.16...v0.2.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* A profile with no write setting, and any environment profile, can now send every named write and raw API write the API credential allows, named writes after a preview and exact confirmation. Set VECTRA_AXI_HOSTED=1 to keep the old behaviour for every profile. Otherwise writes.operations set to an empty list refuses every named write and leaves raw writes allowed, writes.allowWrites false refuses named and raw writes, and VECTRA_AXI_READ_ONLY=true refuses named and raw writes on any profile. Raw reads now also hide numbers under credential names that end in a secret word, such as smtp_password or signing_key, and an invalid VECTRA_AXI_SHOW_SECRETS value now fails with a file profile too.
+
+### Features
+
+* let api get read any path under the version root ([#128](https://github.com/knowttl/vectra-axi/issues/128)) ([64b05f1](https://github.com/knowttl/vectra-axi/commit/64b05f12e18eff36d458d79c3d5eb197b4c3c6e5))
+* let the API credential's role decide reads and writes, with optional restrictions and a secrets switch ([#130](https://github.com/knowttl/vectra-axi/issues/130)) ([d31ee3e](https://github.com/knowttl/vectra-axi/commit/d31ee3ea07aeeee779771690967e6f4e07e4e45d))
+
+
+### Bug Fixes
+
+* leave Codex config.toml untouched when installing hooks ([#129](https://github.com/knowttl/vectra-axi/issues/129)) ([6d8d7ea](https://github.com/knowttl/vectra-axi/commit/6d8d7ea4f192c3e0970a19338a19d85af17ec4f3))
+* retired-gate guard flags dotted name and scans mkdown ([#122](https://github.com/knowttl/vectra-axi/issues/122)) ([eb89bcc](https://github.com/knowttl/vectra-axi/commit/eb89bcc8b4cc18062d2b66faabd685fbb3b510da))
+
 ## [0.1.16](https://github.com/knowttl/vectra-axi/compare/v0.1.15...v0.1.16) (2026-12-01)
 
 
