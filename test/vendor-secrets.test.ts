@@ -651,7 +651,7 @@ it.each<[string, string, object]>([
 });
 
 it("never follows a next link with user information", async () => {
-  const { calls, transport } = fake(json({ count: 2, next: "https://synt%2568etic-token@fixture.invalid/api/v2.5/hosts?page=2", results: [{ id: 1, name: "h1" }] }), json({ count: 2, next: null, results: [] }));
+  const { calls, transport } = fake(json({ count: 2, next: "https://alice:other@fixture.invalid/api/v2.5/hosts?page=2", results: [{ id: 1, name: "h1" }] }), json({ count: 2, next: null, results: [] }));
   const refused = await run(["host", "list", "--limit", "2", "--profile", "lab"], transport);
   expect(calls).toHaveLength(1);
   expect(JSON.stringify(refused)).toContain("DESTINATION_DENIED");
@@ -670,9 +670,16 @@ it.each([
   }
 });
 
-it("never follows a next link that holds a credential with a plus for its space", async () => {
-  vi.stubEnv("CLOUD_SECRET", "synthetic secret");
-  const { calls, transport } = fake(json({ count: 2, next: "https://fixture.invalid/api/v3.4/hosts?page=synthetic+secret&page_size=100", results: [{ id: 1, name: "h1" }] }), json({ count: 2, next: null, results: [] }));
+it.each([
+  ["synthetic secret", "synthetic+secret"],
+  ["synth+tic secret", "synth%2Btic+secret"],
+  ["synth+tic secret", "synth%252Btic%2Bsecret"],
+  ["synth+tic secret", "synth+tic%2520secret"],
+  ["synth+tic secret", "synth%252Btic%2520secret"],
+  ["synthétic-secret", "synth%c3%25a9tic-secret"],
+])("never follows a next link that holds the credential %s as %s", async (secret, form) => {
+  vi.stubEnv("CLOUD_SECRET", secret);
+  const { calls, transport } = fake(json({ count: 2, next: `https://fixture.invalid/api/v3.4/hosts?page=${form}&page_size=100`, results: [{ id: 1, name: "h1" }] }), json({ count: 2, next: null, results: [] }));
   await run(["host", "list", "--limit", "2", "--profile", "cloud"], transport);
   expect(calls).toHaveLength(1);
 });

@@ -679,20 +679,23 @@ const REFUSED_LINK = "/***redacted***";
 
 const LINK_DECODES = 10;
 
-// Whether any part of a link holds the tool's own credential, however many times it is percent-encoded.
+// Whether any part of a link holds the tool's own credential, however many times it is percent-encoded
+// or form-encoded, where a plus stands for a space.
 // A link that is still encoded after the last pass counts as holding it.
 function linkHoldsOwn(link: string, redactor: SecretRedactor): boolean {
   const forms = [link];
   try { forms.push(new URL(link, "https://link.invalid").href); } catch { /* An invalid link is refused later. */ }
-  return forms.some((form) => {
+  return ["+", " "].some((plus) => forms.some((form) => {
     for (let text = form, pass = 0; pass <= LINK_DECODES; pass++) {
-      if (redactor.holdsOwn(text) || redactor.holdsOwn(text.replaceAll("+", " "))) return true;
-      const decoded = text.replace(/(?:%[0-9a-f]{2})+/gi, (run) => Buffer.from(run.replaceAll("%", ""), "hex").toString());
+      if (redactor.holdsOwn(text)) return true;
+      // An escaped percent sign goes first, so the bytes of one letter are decoded together.
+      const decoded = text.replaceAll("+", plus).replace(/(?:%[0-9a-f]{2})+/gi, (run) =>
+        /%25/.test(run) ? run.replaceAll("%25", "%") : Buffer.from(run.replaceAll("%", ""), "hex").toString());
       if (decoded === text) return false;
       text = decoded;
     }
     return true;
-  });
+  }));
 }
 
 function assertRedirectClean(location: string, redactor: SecretRedactor): void {
