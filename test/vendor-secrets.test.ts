@@ -587,3 +587,45 @@ it("shows secret-named fields with showSecrets on, and never the tool's own cred
     fake(json({ ...secretNamedBody, own: "synthetic-token" })).transport);
   expect(output.host).toEqual({ ...secretNamedBody, own: HIDDEN });
 });
+
+it.each([
+  ["an echo of the tool's credential", { api_token: HIDDEN, msg: "synthetic-token" }],
+  ["a text that is already hidden", { api_token: HIDDEN, summary: `already ${HIDDEN}` }],
+])("adds no notice when a secret-named field holds the placeholder beside %s", async (_name, fields) => {
+  const output = await run(["host", "show", "--id", "19", "--full", "--profile", "lab"], fake(json({ id: 19, name: "web-01", ...fields })).transport);
+  expect(output.host).toEqual({ id: 19, name: "web-01", ...fields, ...("msg" in fields ? { msg: HIDDEN } : {}) });
+  expect(notices(output)).toHaveLength(0);
+});
+
+it("hides a long hidden number in other text and in the vendor's reason", async () => {
+  const output = await run(["host", "show", "--id", "19", "--full", "--profile", "lab"],
+    fake(json({ id: 19, passcode: 48291345, summary: "code 48291345" })).transport);
+  expect(output.host).toEqual({ id: 19, passcode: HIDDEN, summary: `code ${HIDDEN}` });
+  const refused = await run(["api", "post", "detections/7/notes", "--body", "{}", "--profile", "lab"],
+    fake({ status: 403, bodyText: JSON.stringify({ detail: "Bad code 48291345", passcode: 48291345 }) }).transport);
+  expect(refused.error).toContain(`Bad code ${HIDDEN}`);
+});
+
+it("hides one-time codes in camel case and keeps result codes readable", async () => {
+  const codes = { userOtp: "12345678", userTOTP: "87654321", user_otp: "11223344" }, results = { token_status_code: "T-401", password_error_code: "ERR_BAD_PASS" };
+  const output = await run(["host", "show", "--id", "19", "--full", "--profile", "lab"], fake(json({ id: 19, ...codes, ...results })).transport);
+  expect(output.host).toEqual({ id: 19, userOtp: HIDDEN, userTOTP: HIDDEN, user_otp: HIDDEN, ...results });
+});
+
+it.each([["direct", undefined, { api_token: "page_size=100" }], ["hosted", "1", { password_last_set: "page_size=100" }]] as const)(
+  "follows the vendor's own next link in a %s run when a hidden value stands in it", async (_name, hosted, field) => {
+    vi.stubEnv("VECTRA_AXI_HOSTED", hosted);
+    const next = "https://fixture.invalid/api/v2.5/hosts?page=2&page_size=100";
+    const { calls, transport } = fake(json({ count: 2, next, results: [{ id: 1, name: "h1", ...field }] }), json({ count: 2, next: null, results: [{ id: 2, name: "h2" }] }));
+    const output = await run(["host", "list", "--limit", "2", "--profile", "lab"], transport);
+    expect(calls.map(({ url }) => url)[1]).toBe(next);
+    expect(output.code).toBeUndefined();
+  });
+
+it("never puts the tool's own credential from a next link into a cursor", async () => {
+  const next = "https://fixture.invalid/api/v2.5/hosts?page=synthetic-token&page_size=100";
+  const output = await run(["host", "list", "--limit", "1", "--profile", "lab"], fake(json({ count: 2, next, results: [{ id: 1, name: "h1" }] })).transport);
+  const text = JSON.stringify(output);
+  expect(text).not.toContain("synthetic-token");
+  for (const [run64] of text.matchAll(/[\w-]{40,}/g)) expect(Buffer.from(run64, "base64url").toString()).not.toContain("synthetic-token");
+});

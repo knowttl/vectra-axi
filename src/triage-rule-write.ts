@@ -61,21 +61,22 @@ export async function runTriageRuleWrite(
     ...(payload ? { payload } : {}),
   };
   coordinator.preview(definition);
-  let before: Record<string, unknown> | undefined;
+  let before: Record<string, unknown> | undefined, beforeDigest: string | undefined;
   const readState = async (): Promise<unknown> => {
     if (action === "create") return null;
-    const { body } = await session.request(`${session.profile.kind}.triage-rule.show`, {
+    const { body, bodyDigest } = await session.request(`${session.profile.kind}.triage-rule.show`, {
       pathParams: session.profile.kind === "rux" ? { rule_id: id } : { id },
     });
     if (!body || typeof body !== "object" || Array.isArray(body)
       || (body as Record<string, unknown>).id !== id || typeof (body as Record<string, unknown>).enabled !== "boolean") {
       throw new AxiError(`Cannot determine state of ${target}`, "MALFORMED_RESPONSE", ["Read the rule before retrying"]);
     }
-    // Compare the full response, including fields the read display does not project.
-    if (before && !isDeepStrictEqual(before, body)) {
+    // Compare the full response, including fields the read display does not project or hides.
+    if (before && (beforeDigest !== bodyDigest || !isDeepStrictEqual(before, body))) {
       throw new AxiError(`${target} changed before sending`, "VERSION_CONFLICT", ["Preview the changed rule before retrying"]);
     }
     before = body as Record<string, unknown>;
+    beforeDigest = bodyDigest;
     return before;
   };
   const result = await coordinator.execute(definition, {

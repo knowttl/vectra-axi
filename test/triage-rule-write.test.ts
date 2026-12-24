@@ -120,6 +120,13 @@ it.each([
   expect(seen).toEqual([]);
 });
 
+it("refuses a concurrent change that only touches a hidden secret field", async () => {
+  let reads = 0;
+  const { run, seen } = harness({ state: () => ({ ...current, api_token: ++reads === 1 ? "vendor-token-1" : "vendor-token-2" }) });
+  await expect(run("delete", ["--id", "7", ...confirm])).rejects.toMatchObject({ code: "VERSION_CONFLICT" });
+  expect(seen.every((call) => call.method === "GET")).toBe(true);
+});
+
 it.each(["edit", "delete"] as const)("refuses a concurrent change before %s, even if it matches the proposed body", async (action) => {
   let reads = 0;
   const { run, seen } = harness({ state: () => ++reads === 1 ? current : { ...desired, id: 7, enabled: true } });

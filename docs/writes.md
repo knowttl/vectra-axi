@@ -175,8 +175,9 @@ Secret values in answers, write results and error texts are shown as `***redacte
 Set `showSecrets: true` in the profile, or `VECTRA_AXI_SHOW_SECRETS=true` for an environment profile, to show them as the API returns them.
 This covers credential-named fields in raw reads, notification webhook URLs and tokens, syslog and Kafka export secrets, and raw reads of `/api/v2.5/sensor_token` and `/api/v2.5/settings/aws_connectors`, which are refused before sending while secrets are hidden.
 In named reads, write results, previews and error texts, a field whose name ends in a secret word, such as `api_token`, `webhookSecret`, `smtp_password` or `passcode`, is hidden at any depth.
-A hidden value of 8 or more characters is hidden wherever else it appears in the same output too.
-Paging cursors such as `next_page_token` and fields that only mention a secret, such as `token_type`, `secret_name` or `password_last_set`, stay readable.
+A hidden value of 8 or more characters, or a hidden number of 8 or more digits, is hidden in every other text of the same output too.
+Paging cursors such as `next_page_token` and fields that only mention a secret, such as `token_type`, `secret_name`, `token_status_code` or `password_last_set`, stay readable there.
+A raw `api get` is stricter and hides every text under a credential name, also `token_type`.
 A number is hidden only under a credential name that ends in a secret word, such as `smtp_password` or `signing_key`, so counts like `token_count` stay readable, and booleans like `has_token` always stay readable.
 Private key blocks and JWTs stay hidden even with `showSecrets: true`.
 Write previews and the caller's own echoed input stay hidden either way.

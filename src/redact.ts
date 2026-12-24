@@ -22,17 +22,22 @@ const PAYLOAD_FIELD = /^(?:password|passwd|pass[_-]?phrase|passcode|t?otp|one[_-
 // Raw reads hide every value whose field name marks it as a credential.
 const MAIN_CREDENTIAL_FIELD = /password|passwd|pass.?phrase|secret|token|api.?key|access.?key|private.?key|credential|authorization|connection.?string|accountkey|sas.?token|cookie|webhook.?url|jaas|hmac.?key|signing.?key|bearer|jwt|(?:^|[_-])(?:cert|certificate|pem)$/i;
 const CREDENTIAL_FIELD = /password|passwd|pass.?phrase|passcode|(?:^|[_-])t?otp$|one.?time.?code|mfa.?code|verification.?code|secret|token|api.?key|access.?key|private.?key|scanner.?key|linking.?key|credential|authorization|connection.?string|accountkey|sas.?token|cookie|webhook.?url|jaas|hmac.?key|signing.?key|bearer|jwt|(?:^|[_-])(?:cert|certificate|pem)$/i;
+// userOtp and userTOTP as well as user_otp.
+const CAMEL_OTP = /[a-z0-9](?:Otp|OTP|Totp|TOTP)$/;
+const credentialNamed = (key: string): boolean => CREDENTIAL_FIELD.test(key) || CAMEL_OTP.test(key);
 // A bare `key` is a secret only in a scanner or linking key object, and a
 // credentials object is searched field by field rather than hidden whole.
 // A number is hidden only under a credential name that ends in a secret word,
 // so counts such as token_count or api_key_count stay readable. Booleans are
 // flags and always stay readable.
 const SECRET_END = /(?:password|passwd|pass[_-]?phrase|passcode|secret|token|key|otp|code|authorization)$/i;
+// A result or policy code beside a credential name, such as token_status_code.
+const RESULT_CODE = /(?:status|error|policy)[_-]?code$/i;
 // A paging cursor is not a credential, whatever its name ends in.
 const PAGE_TOKEN = /page[_-]?token$/i;
 // A field whose name says it holds a secret: a credential name whose last word is a secret word.
 const secretNamed = (key: string, child: unknown): boolean => (typeof child === "string" || typeof child === "number")
-  && CREDENTIAL_FIELD.test(key) && SECRET_END.test(key) && !PAGE_TOKEN.test(key);
+  && credentialNamed(key) && SECRET_END.test(key) && !PAGE_TOKEN.test(key) && !RESULT_CODE.test(key);
 const KEY_CONTEXT = /scanner|linking/i;
 const CREDENTIALS_OBJECT = /^credentials?$/i;
 // Secrets inside text and URLs. Each pattern starts at a literal, so every scan is linear.
@@ -98,25 +103,62 @@ function formAt(text: string, at: number, form: Form): boolean {
   return true;
 }
 
-function indexOfForm(text: string, form: Form, from: number): number {
-  for (let at = text.indexOf(form.anchor, from + form.offset); at !== -1; at = text.indexOf(form.anchor, at + 1)) {
-    if (formAt(text, at - form.offset, form)) return at - form.offset;
+// Registered forms by the first characters of their anchor, then by its length
+// and the anchor itself. One pass over a text finds every form, however many
+// are registered. A form with a shorter anchor is searched on its own.
+const GRAM = 8;
+
+class FormIndex {
+  private readonly forms = new Map<string, string>();
+  private readonly grams = new Map<string, Map<number, Map<string, Form[]>>>();
+  private readonly short: Form[] = [];
+
+  get(text: string): string | undefined {
+    return this.forms.get(text);
   }
-  return -1;
+
+  set(text: string, replacement: string): void {
+    const known = this.forms.has(text);
+    this.forms.set(text, replacement);
+    if (known) return;
+    const form = compileForm(text);
+    if (form.anchor.length < GRAM) {
+      this.short.push(form);
+      return;
+    }
+    const gram = form.anchor.slice(0, GRAM), lengths = this.grams.get(gram) ?? new Map<number, Map<string, Form[]>>();
+    const anchors = lengths.get(form.anchor.length) ?? new Map<string, Form[]>();
+    anchors.set(form.anchor, [...anchors.get(form.anchor) ?? [], form]);
+    this.grams.set(gram, lengths.set(form.anchor.length, anchors));
+  }
+
+  // Every place a form stands, with overlapping places joined. The longest form in a joined place decides its replacement.
+  spans(text: string): Span[] {
+    const found: Span[] = [];
+    const add = (form: Form, at: number): void => {
+      const start = at - form.offset;
+      if (formAt(text, start, form)) found.push({ start, end: start + form.text.length, length: form.text.length, replacement: this.forms.get(form.text)! });
+    };
+    if (this.grams.size > 0) for (let at = 0; at + GRAM <= text.length; at++) {
+      const lengths = this.grams.get(text.slice(at, at + GRAM));
+      if (lengths) for (const [length, anchors] of lengths) for (const form of anchors.get(text.slice(at, at + length)) ?? []) add(form, at);
+    }
+    for (const form of this.short) for (let at = text.indexOf(form.anchor); at !== -1; at = text.indexOf(form.anchor, at + 1)) add(form, at);
+    if (found.length > 1) found.sort((a, b) => a.start - b.start);
+    const joined: Span[] = [];
+    for (const span of found) {
+      const last = joined.at(-1);
+      if (!last || span.start >= last.end) joined.push(span);
+      else {
+        last.end = Math.max(last.end, span.end);
+        if (span.length > last.length) Object.assign(last, { length: span.length, replacement: span.replacement });
+      }
+    }
+    return joined;
+  }
 }
 
-// Replaces one form, left to right. A random credential fails the comparison
-// within a few characters, so only a form that repeats itself costs more time.
-function replaceForm(text: string, form: string, replacement: string): string {
-  if (!form.includes("%")) return text.split(form).join(replacement);
-  const wanted = compileForm(form);
-  let result = "", from = 0;
-  for (let at = indexOfForm(text, wanted, 0); at !== -1; at = indexOfForm(text, wanted, from)) {
-    result += text.slice(from, at) + replacement;
-    from = at + form.length;
-  }
-  return result + text.slice(from);
-}
+type Span = { start: number; end: number; length: number; replacement: string };
 
 // Names a multi-value pattern such as X-ApiKeys: may carry before a placeholder.
 const KNOWN_NAME = /^(?:accesskey|secretkey|token|(?:access|id|refresh|auth)_token|password|accountkey|sig)$/i;
@@ -218,8 +260,7 @@ export class SecretRedactor {
   // A hosted run without showSecrets prints everything as before: the earlier
   // rules and no notice.
   legacy = false;
-  private readonly secrets = new Map<string, string>();
-  private sorted: [string, string][] | undefined;
+  private readonly secrets = new FormIndex();
   private readonly notificationStates = new Map<string, string>();
 
   // Keep secret-only changes visible to the pre-send check without exposing raw state.
@@ -255,7 +296,7 @@ export class SecretRedactor {
           } catch { /* Malformed webhook URLs are still registered in full. */ }
         }
       }
-      if (typeof child === "string" && (this.legacy ? MAIN_SECRET_FIELD.test(key) : inParams && MAIN_SECRET_FIELD.test(key) || secretNamed(key, child))) keep(child);
+      if (typeof child === "string" && (this.legacy || inParams) && MAIN_SECRET_FIELD.test(key) || !this.legacy && secretNamed(key, child)) keep(String(child));
       this.notificationSecrets(child, inParams || key === "destination_params", register, mark);
     }
   }
@@ -264,7 +305,7 @@ export class SecretRedactor {
   callerSecrets(value: unknown): void {
     if (Array.isArray(value)) value.forEach((child) => this.callerSecrets(child));
     else if (value && typeof value === "object") for (const [key, child] of Object.entries(value)) {
-      if (CREDENTIAL_FIELD.test(key) && typeof child === "string" && child.length >= MIN_REGISTERED_SECRET) this.add(child);
+      if (credentialNamed(key) && typeof child === "string" && child.length >= MIN_REGISTERED_SECRET) this.add(child);
       else this.callerSecrets(child);
     }
   }
@@ -276,11 +317,11 @@ export class SecretRedactor {
   // The caller's own secrets and the tool's credential win over a vendor
   // registration of the same text, so they never raise the notice.
   private register(secret: string | undefined, replacement: string): void {
-    if (!secret) return;
+    // A placeholder is no secret, and registering it would mark values that are already hidden.
+    if (!secret || secret === REDACTED) return;
     for (const form of [secret, JSON.stringify(secret).slice(1, -1), ...secret.isWellFormed() ? [encodeURIComponent(secret)] : []]) {
       if (this.secrets.get(form) !== REDACTED) this.secrets.set(form, replacement);
     }
-    this.sorted = undefined;
   }
 
   // Base64 and base64url forms of the tool's own credential, in each of the
@@ -297,13 +338,20 @@ export class SecretRedactor {
         this.secrets.set(form, REDACTED);
       }
     }
-    this.sorted = undefined;
   }
 
   text(value: string): string {
-    this.sorted ??= [...this.secrets].sort(([a], [b]) => b.length - a.length);
-    for (const [secret, replacement] of this.sorted) value = replaceForm(value, secret, replacement);
-    return value;
+    let result = "", from = 0;
+    for (const { start, end, replacement } of this.secrets.spans(value)) {
+      result += value.slice(from, start) + replacement;
+      from = end;
+    }
+    return result + value.slice(from);
+  }
+
+  // Whether the text holds the tool's own credential or the caller's own secret.
+  holdsOwn(value: string): boolean {
+    return this.secrets.spans(value).some(({ replacement }) => replacement === REDACTED);
   }
 
   value(value: unknown): unknown {
@@ -362,7 +410,7 @@ export class SecretRedactor {
         return Object.fromEntries(entries.map(([key, child]) => [key, (MAIN_CREDENTIAL_FIELD.test(key) || paired && CLIENT_ID_FIELD.test(key))
           && holdsValue(child) ? this.hide(child) : this.credentialFields(child)]));
       }
-      const named = (key: string, child: unknown): boolean => CREDENTIAL_FIELD.test(key) && child !== null
+      const named = (key: string, child: unknown): boolean => credentialNamed(key) && child !== null
         && typeof child !== "boolean" && (typeof child !== "number" || SECRET_END.test(key));
       const paired = entries.some(([key, child]) => named(key, child));
       const inside = keyed || entries.some(([key]) => key !== "key" && KEY_CONTEXT.test(key));

@@ -31,7 +31,8 @@ export type SessionRequestOptions = {
   hideSecrets?: boolean;
 };
 
-export type SessionResponse = { status: number; body: unknown; bodyDigest?: string };
+// `next` is the vendor's own continuation link, which hiding a value in the body must not change.
+export type SessionResponse = { status: number; body: unknown; bodyDigest?: string; next?: string };
 
 // Compare full settings documents without exposing secrets removed from read output.
 export function resourceDigest(value: unknown): string {
@@ -519,10 +520,12 @@ export function createSession(args: {
       if (response.status < 300 || response.status > 399) {
         const body = decodeResourceBody(profile, response, redactor);
         const preview = options?.hideSecrets === true;
+        const next = body && typeof body === "object" && "next" in body ? body.next : undefined;
         const exportSettings = /^qux\.setting\.(syslog|kafka)\.show$/.test(operation);
         return { status: 200, body: exportSettings && (preview || !showSecrets) ? redactExportSettings(body, redactor, !preview)
           : redactor.payload(body, preview ? { hide: true, mark: false } : {}),
-          ...(exportSettings ? { bodyDigest: resourceDigest(body) } : {}) };
+          ...(typeof next === "string" && !redactor.holdsOwn(next) ? { next } : {}),
+          ...(exportSettings || operation.endsWith(".triage-rule.show") ? { bodyDigest: resourceDigest(body) } : {}) };
       }
       if (!response.location) {
         throw new AxiError(`Vectra redirect for ${record.id} has no destination`, "REQUEST_FAILED", [
