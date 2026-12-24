@@ -3,6 +3,7 @@ import { z } from "zod";
 import { collect, collectionLimit, resume } from "./collections.js";
 import { embeddedNoteSummary } from "./notes.js";
 import type { Session } from "./session.js";
+import { shorten } from "./redact.js";
 
 // READ-02: QUX host/account lookup plus the type-qualified entity facade, on
 // the CORE-01 session and CORE-02 collection reader. QUX has no merged entity
@@ -339,9 +340,10 @@ function fullHostOutput(
   const detail = decodeEntity(body, entitySchema.passthrough(), rux ? "RUX v3.4" : "QUX v2.5");
   let truncated = false;
   function preview(value: unknown): unknown {
-    if (typeof value === "string" && !flags.has("full") && value.length > 500) {
+    const cut = typeof value === "string" && !flags.has("full") ? shorten(value, 500) : undefined;
+    if (cut !== undefined) {
       truncated = true;
-      return `${value.slice(0, 500)}\n... (truncated, ${value.length} chars total)`;
+      return cut;
     }
     if (Array.isArray(value)) return value.map(preview);
     if (value !== null && typeof value === "object") {

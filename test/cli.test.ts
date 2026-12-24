@@ -773,12 +773,12 @@ it("previews and executes a gated tag replace through the packaged binary", () =
     ]);
 });
 
-it("refuses a packaged tag replace without hand opt-in", () => {
+it("refuses a packaged tag replace in a hosted run without a write setting", () => {
   const config = join(scratch, "tagset-disabled.json");
   writeFileSync(config, JSON.stringify({ profiles: { lab: { kind: "qux", origin: "https://fixture.invalid",
     apiVersion: "2.5", auth: "token", tokenEnv: "SENTINEL_TOKEN" } } }));
   const fixtureEnv = { SENTINEL_TOKEN: "packaged-detection-token", DETECTION_TRACE: join(scratch, "tagset-disabled.jsonl"),
-    VECTRA_AXI_WRITE_LOG: join(scratch, "tagset-disabled.log"),
+    VECTRA_AXI_WRITE_LOG: join(scratch, "tagset-disabled.log"), VECTRA_AXI_HOSTED: "1",
     NODE_OPTIONS: `${env.NODE_OPTIONS} --import=${pathToFileURL(join(root, "dist/test/detection-transport.js")).href}` };
   const refused = invoke(["host", "tag", "set", "--config", config, "--profile", "lab",
     "--id", "7", "--tags", "fresh", "--execute"], fixtureEnv);
@@ -1814,7 +1814,7 @@ it("reports missing cloud credentials without claiming an empty live result", ()
   expect(decode(result.stdout)).toMatchObject({ live: { status: "authentication_failed", total: null, complete: false, code: "AUTH_REQUIRED" } });
   expect(result.stdout).toContain("kind: rux");
   expect(result.stdout).toContain("auth: oauth");
-  expect(result.stdout).toContain("writes: disabled");
+  expect(result.stdout).toContain("writes: all");
   expect(result.stdout).not.toContain("synthetic-client");
   expect(result.stderr).toBe("");
 });
@@ -1872,7 +1872,7 @@ it("shows a packaged token profile through offline setup without emitting its se
   expect(result.status).toBe(0);
   expect(result.stdout).toContain("state: configured");
   expect(result.stdout).toContain("name: lab");
-  expect(result.stdout).toContain("writes: disabled");
+  expect(result.stdout).toContain("writes: all");
   expect(result.stdout).not.toContain(sentinel);
   expect(result.stderr).toBe("");
 });
@@ -1940,7 +1940,7 @@ it("shows a packaged OAuth profile through offline setup without requiring a sec
   expect(result.status).toBe(0);
   expect(result.stdout).toContain("state: configured");
   expect(result.stdout).toContain("auth: oauth");
-  expect(result.stdout).toContain("writes: disabled");
+  expect(result.stdout).toContain("writes: all");
   expect(result.stdout).not.toContain("synthetic-client");
   expect(result.stderr).toBe("");
 });

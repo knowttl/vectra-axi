@@ -2,6 +2,7 @@ import { AxiError } from "axi-sdk-js";
 import type { LeafResult } from "./notes.js";
 import type { Session } from "./session.js";
 import type { MutationCoordinator, MutationDefinition } from "./writes.js";
+import { rejection } from "./writes.js";
 
 export async function runHostKeyAsset(
   session: Session,
@@ -60,7 +61,7 @@ export async function runHostKeyAsset(
   if (result.kind === "success") return { failed: false, output: { ...common, key_asset: desired, audit: result.auditId } };
   return { failed: true, output: {
     ...common, audit: result.auditId,
-    error: result.kind === "failed" ? `Host key-asset change rejected with status ${result.status}` : result.guidance,
+    error: result.kind === "failed" ? rejection(result, `Host key-asset change`) : result.guidance,
     help: [`Read back with \`vectra-axi host show --profile ${session.profile.name} --id ${id}\` before doing anything else; never replay an unknown outcome`],
   } };
 }

@@ -14,13 +14,12 @@ const originField = z.string().refine((value) => {
     return url.protocol === "https:" && value === url.origin && !url.username && !url.password;
   } catch { return false; }
 });
-// WRITE-00 hand-edited opt-in: absent means forced read-only. When present
-// the scope allowlist is always explicit; the coordinator snapshots it at
-// creation, so read flags, environment overrides and later raw reads cannot
-// widen it. No mutation family is enabled by this record alone.
+// Optional write restrictions: absent settings allow what the credential's
+// role allows (see profileAccess). The coordinator snapshots them at
+// creation, so read flags and later raw reads cannot widen them.
 const writePolicy = z.strictObject({
-  allowWrites: z.boolean(),
-  operations: z.array(nonempty).min(1),
+  allowWrites: z.boolean().optional(),
+  operations: z.array(nonempty).optional(),
 }).optional();
 const quxFields = {
   kind: z.literal("qux"),
@@ -29,6 +28,7 @@ const quxFields = {
   applianceRelease: nonempty.optional(),
   caBundle: nonempty.optional(),
   writes: writePolicy,
+  showSecrets: z.boolean().optional(),
 };
 // RUX-01: cloud profiles use OAuth only (no personal-token mode), pin API
 // v3.4 and carry no appliance release; the cloud has no release gate.
@@ -41,6 +41,7 @@ const ruxFields = {
   // every generation; on RUX only the named note edit/delete operations
   // pass the coordinator scope, since no other cloud mutation family ships.
   writes: writePolicy,
+  showSecrets: z.boolean().optional(),
 };
 const envReference = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/);
 export const secretRefSchema = z.union([
@@ -104,13 +105,13 @@ export function loadConfig(explicit?: string, redactor?: SecretRedactor, verifyA
     for (const profile of Object.values(raw.profiles)) {
       if (profile && typeof profile === "object") {
         for (const field of ["tokenEnv", "secretEnv"] as const) {
-          if (field in profile && typeof profile[field] === "string") redactor?.add(process.env[profile[field]]);
+          if (field in profile && typeof profile[field] === "string") redactor?.addCredential(process.env[profile[field]]);
         }
         for (const field of ["token", "clientSecret"] as const) {
           if (field in profile) {
             const ref = profile[field];
-            if (typeof ref === "string") redactor?.add(ref);
-            if (ref && typeof ref === "object" && "env" in ref && typeof ref.env === "string") redactor?.add(process.env[ref.env]);
+            if (typeof ref === "string") redactor?.addCredential(ref);
+            if (ref && typeof ref === "object" && "env" in ref && typeof ref.env === "string") redactor?.addCredential(process.env[ref.env]);
           }
         }
       }
@@ -139,6 +140,8 @@ export function envProfile(): Profile | undefined {
     if (value !== undefined) raw[field.toLowerCase().replace(/_([a-z])/g, (_, char: string) => char.toUpperCase())] =
       field === "TOKEN" || field === "CLIENT_SECRET" ? { env: `VECTRA_AXI_${field}` } : value;
   }
+  const showSecrets = envBoolean(SHOW_SECRETS_ENV);
+  if (showSecrets) raw.showSecrets = true;
   const parsed = profileSchema.safeParse(raw);
   const secret = raw.auth === "token" ? "TOKEN" : "CLIENT_SECRET";
   if (!parsed.success || !process.env[`VECTRA_AXI_${secret}`]?.trim()) {
@@ -147,12 +150,53 @@ export function envProfile(): Profile | undefined {
   return parsed.data;
 }
 
+export const READ_ONLY_ENV = "VECTRA_AXI_READ_ONLY";
+export const HOSTED_ENV = "VECTRA_AXI_HOSTED";
+export const SHOW_SECRETS_ENV = "VECTRA_AXI_SHOW_SECRETS";
+
+export function envBoolean(name: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  const value = env[name]?.toLowerCase();
+  if (value === undefined || value === "0" || value === "false") return false;
+  if (value === "1" || value === "true") return true;
+  throw new AxiError(`Invalid ${name} boolean`, "CONFIG_INVALID", ["Use 1, true, 0 or false"]);
+}
+
+export type Access = { writes: boolean; operations?: readonly string[]; rawWrites: boolean; showSecrets: boolean; legacySecrets: boolean;
+  forcedReadOnly: boolean; hosted: boolean };
+
+/**
+ * No setting allows reads and writes. Settings that are present only restrict.
+ * Hosted runs keep the earlier closed defaults for absent settings, because Artium decides access there.
+ * Raw writes keep their earlier rule in hosted runs: only VECTRA_AXI_READ_ONLY refuses them.
+ */
+export function profileAccess(profile: Pick<SelectedProfile, "writes" | "showSecrets" | "source">,
+  env: NodeJS.ProcessEnv = process.env): Access {
+  const forcedReadOnly = envBoolean(READ_ONLY_ENV, env);
+  const hosted = envBoolean(HOSTED_ENV, env);
+  const closed = hosted && profile.source === "env-profile";
+  const writes = profile.writes ?? {};
+  const operations = writes.operations ?? (hosted ? [] : undefined);
+  return {
+    writes: !forcedReadOnly && !closed && (writes.allowWrites ?? !hosted) && (operations === undefined || operations.length > 0),
+    ...(operations ? { operations: Object.freeze([...operations]) } : {}),
+    rawWrites: !forcedReadOnly && (hosted || writes.allowWrites !== false),
+    showSecrets: !closed && profile.showSecrets === true, legacySecrets: hosted && profile.showSecrets === undefined, forcedReadOnly, hosted,
+  };
+}
+
+// One summary for status views: disabled, all, or the listed operations.
+export function writePosture(access: Access): string {
+  return !access.writes ? "disabled" : access.operations ? access.operations.join(",") : "all";
+}
+
 export function secretReference(profile: Profile): SecretRef {
   return profile.auth === "token" ? profile.token ?? { env: profile.tokenEnv ?? "VECTRA_AXI_TOKEN" }
     : profile.clientSecret ?? { env: profile.secretEnv ?? "VECTRA_AXI_CLIENT_SECRET" };
 }
 
 export function selectProfile(config: Config, flag?: string): SelectedProfile {
+  // The switch applies only to an environment profile, but a mistyped value fails closed everywhere.
+  envBoolean(SHOW_SECRETS_ENV);
   const names = Object.keys(config.profiles);
   const env = process.env.VECTRA_AXI_PROFILE;
   if (flag === undefined && env === undefined) {

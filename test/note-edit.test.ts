@@ -380,7 +380,8 @@ it.each(["edit", "delete"] as const)("reports OUTCOME_UNKNOWN without replay whe
     .toEqual([expect.objectContaining({ id: auditId, httpStatus: 0, outcome: "OUTCOME_UNKNOWN" })]);
 });
 
-it("refuses edits without hand opt-in", async () => {
+it("refuses edits in a hosted run without a write setting", async () => {
+  vi.stubEnv("VECTRA_AXI_HOSTED", "1");
   const seen: { method: string; url: string; body?: string }[] = [];
   const profile = selected({ kind: "qux", origin: "https://fixture.invalid", apiVersion: "2.5",
     auth: "token", tokenEnv: "SENTINEL_TOKEN" });
@@ -388,7 +389,7 @@ it("refuses edits without hand opt-in", async () => {
   await expect(run(["detection", "note", "edit", "--id", "42", "--note-id", "1",
     "--note", "synthetic replacement", "--execute", "--confirm", "detection 42 note 1"], "detection"))
     .rejects.toMatchObject({ code: "WRITES_DISABLED" });
-  expect(seen.some((call) => call.method !== "GET")).toBe(false);
+  expect(seen).toEqual([]);
   expect(() => readFileSync(auditPath, "utf8")).toThrow();
 });
 

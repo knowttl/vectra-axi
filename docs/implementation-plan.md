@@ -46,7 +46,7 @@ Recheck cited upstream contracts when implementing; record deployment/API/applia
 | RUX-05 | RUX groups/members and triage rules | RUX-02, READ-05 | Group-kind and filter mappings, permissions and paged memberships; no QUX wire assumptions. |
 | RUX-06 | RUX health and lockdown status | RUX-01, READ-07, READ-08 | Subscription-sensitive shapes, generation-specific routes and unsupported-check guidance. |
 | API-01 | Reviewed raw-read surface | PACK-01 and explicit scope choice | Allowlisted operation/query/field policy, no arbitrary destination/header/method or sensitive-route bypass. |
-| WRITE-00 | Mutation coordinator, fixture-only enablement | PACK-01 | Forced read-only, hand opt-in, original configured scope, preview/execute/confirm, durable intent/outcome, no ambiguous replay. |
+| WRITE-00 | Mutation coordinator, fixture-only enablement | PACK-01 | Forced read-only, optional profile restrictions, original configured scope, preview/execute/confirm, durable intent/outcome, no ambiguous replay. |
 | WRITE-01 | Detection/host/account desired-state tag replace | WRITE-00, READ-03 | Exact desired set, file/stdin inputs, dry-run diff, no-op, pre-send state comparison, exact target confirmation, permission and audit tests. |
 | WRITE-02 | Detection/host/account action-shaped note append | WRITE-00, READ-03 | Exact appended note, file/stdin inputs, action preview, exact target confirmation, unknown-outcome no-replay, permission and audit tests. |
 | WRITE-03 | QUX/RUX host/account desired-state assignment | WRITE-00, READ-04, RUX-04 | Assign/reassign/unassign previews, exact user validation, no-op, pre-send state comparison, malformed-row refusal, exact target confirmation, policy and audit tests. |
@@ -314,12 +314,12 @@ Edit and delete re-read before sending; this client-side comparison is not atomi
 See [the command reference](commands.md) for shipped usage and the [capability records](../inventory/capabilities.json) for exact routes and upstream evidence.
 Host/account close ships as a disruptive action through WRITE-00, with exact entity confirmation and a bounded active detection preview.
 It refuses a changed active detection set on the pre-send re-read; no atomic upstream concurrency contract or single inverse is evidenced.
-The operation remains off unless the profile explicitly allowlists its close operation.
+A profile with an operations list must list its close operation.
 Closing/reopening detections, resolving assignments and changing triage rules must remain distinct operations.
 Assignment resolve ships as WRITE-07 for QUX v2.5 and RUX v3.4 through the unchanged WRITE-00 coordinator.
 Its [offline acceptance suite](../test/assignment-resolve.test.ts) covers entity targets, outcome validation, optional notes and detection actions, confirmation, policy refusal, metadata-only auditing, rejection and unknown outcomes without replay.
 The open assignment and outcome are re-read before sending; this client-side check is not atomic.
-Resolution is disruptive, has no unresolve, and remains off unless explicitly allowlisted per generation and entity kind.
+Resolution is disruptive and has no unresolve, and a profile with an operations list must list it per generation and entity kind.
 Proxy reads ship as READ-15 and user-defined proxy create/edit/(RUX) delete ships as WRITE-15 on QUX v2.5 and RUX v3.4 through the unchanged WRITE-00 coordinator.
 Its [offline acceptance suite](../test/proxies.test.ts) covers exact routes and payloads, QUX delete refusal, user-source guards, equal-state no-ops, changed-state refusal, confirmation, policy refusal, metadata-only auditing, rejection and unknown outcomes without replay.
 Create reads the full list; edits and deletes re-read the proxy and refuse any change with VERSION_CONFLICT; these client-side comparisons are not atomic.

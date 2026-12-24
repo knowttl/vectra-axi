@@ -3,7 +3,8 @@
 Start here with an already configured profile; use help only to recover from a failed command or inspect an unfamiliar leaf.
 Examples use synthetic profile names and IDs: replace `lab` (QUX) or `cloud` (RUX) and IDs with the reviewed case context.
 Commands assume a global install; without one, replace `vectra-axi` with `npx -y @knowttl/vectra-axi`.
-Set `VECTRA_AXI_READ_ONLY=1` in the investigation environment to force read-only behavior; without it, `api post|put|patch|delete` sends writes ungated.
+Set `VECTRA_AXI_READ_ONLY=1` in the investigation environment to force read-only behavior.
+Without it, the credential's Vectra role decides what changes, and `api post|put|patch|delete` sends writes at once.
 
 ## Start with the host's detections
 
@@ -101,7 +102,7 @@ Exit 0 means success, 1 runtime failure, and 2 usage failure.
 | `REQUEST_BUDGET_EXCEEDED`, `ROW_BUDGET_EXCEEDED`, `DEADLINE_EXCEEDED`, `BYTE_BUDGET_EXCEEDED` | Retain partial evidence, resume the returned cursor if present or narrow filters/window. |
 | `RESPONSE_INVALID`, `MALFORMED_RESPONSE` | Follow the [response diagnostics and read-back guidance](https://github.com/knowttl/vectra-axi/blob/main/docs/output.md#toon-output-behavior). |
 | `CONTINUATION_REPEATED` | Stop blind retries; inspect repeated pagination. |
-| `OPERATION_UNKNOWN`, `OPERATION_BLOCKED`, `DESTINATION_DENIED` | Check the deployment and path. Credential-export and token routes, every spelling of them and other hosts stay refused. |
+| `OPERATION_UNKNOWN`, `OPERATION_BLOCKED`, `DESTINATION_DENIED` | Check the deployment and path. The token route, every spelling of it and other hosts stay refused. Routes that return vendor secrets need `showSecrets: true` in the profile, or `VECTRA_AXI_SHOW_SECRETS=true` for an environment profile. |
 | `ACCESS_DENIED` | The credential's Vectra role refused the request. Report it, because an administrator decides the role. |
 
 ## State-changing commands
@@ -110,8 +111,10 @@ The read examples above do not change Vectra state.
 Do not allowlist entire `detection`, `host`, `account`, `assignment`, `group` or `triage` groups: they also contain writes.
 Note add/edit/delete/bulk-add, tag set/bulk-set/bulk-delete, detection triage/fixed/close/open, host key-asset/close, account close, assignment set/resolve and group/member/triage-rule mutations change state.
 Feed, Match, setting, notification and proxy mutations also change state; some alter monitoring, suppress detections, redirect data or reboot devices.
-Named writes require hand-enabled profile operations; execution additionally requires `--execute --confirm '<exact target>'`.
-`api post`, `api put`, `api patch` and `api delete` send raw writes immediately with no scope, preview or confirmation; never allowlist the `api` group for investigation.
-For named writes, omitting `--execute` previews, but previews can read current state and require write authorization.
+Named writes follow the credential's role and any optional profile restriction, and execution requires `--execute --confirm '<exact target>'`.
+`api post`, `api put`, `api patch` and `api delete` send raw writes immediately with no preview or confirmation, so never allowlist the `api` group for investigation.
+For named writes, omitting `--execute` previews, and previews can read current state.
+A 401 or 403 answer to a write means the API refused it and nothing changed.
+Secret values the API returns show as `***redacted***` with one help line naming `showSecrets`.
 `setup hooks` changes local integrations and belongs outside investigation allowlists.
 See the [complete command/effect table](../skills/vectra-axi/SKILL.md) for the remaining surface.

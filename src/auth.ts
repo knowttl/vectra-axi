@@ -17,7 +17,7 @@ export function resolveSecret(profile: SelectedProfile, redactor: SecretRedactor
       throw new AxiError(`Cannot read secret file: ${ref.file}`, "AUTH_REQUIRED", ["Provide a readable private secret file"]);
     }
   }
-  redactor.add(secret);
+  redactor.addCredential(secret);
   if (!secret?.trim()) throw new AxiError("The profile's secret reference is unset or empty", "AUTH_REQUIRED", ["Provide the token or clientSecret through its SecretRef; vectra-axi does not store credentials"]);
   return secret;
 }

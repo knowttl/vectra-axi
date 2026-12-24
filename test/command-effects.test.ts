@@ -26,3 +26,12 @@ it.each([
 ])("labels %s as %s", (leaf, effect) => {
   expect(commandEffect(leaf)).toBe(effect);
 });
+
+it.each(inventory.operations.filter((operation) => operation.command !== null && operation.effect === "read"))
+("never files the read $id under a write command", (operation) => {
+  expect(commandEffect(operation.command!)).toBe("read");
+});
+
+it("labels a command with no inventory operation and no listed effect as a write", () => {
+  expect(commandEffect("future unknown leaf")).toBe("write");
+});

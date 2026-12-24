@@ -8,11 +8,11 @@ user-invocable: false
 
 Start investigations with the [compact agent guide](https://github.com/knowttl/vectra-axi/blob/main/docs/agent-guide.md), including `detection list --host-name <text>` for an unambiguous bounded host lookup, host-scoped detail reads, output bounds, safe commands and failure recovery.
 
-Agent-ergonomic CLI for Vectra AI with token-efficient TOON output; named write commands stay disabled until a profile enables them.
+Agent-ergonomic CLI for Vectra AI with token-efficient TOON output, where the API credential's role decides what it can read and change.
 Covers QUX (on-prem v2.5) and RUX (cloud v3.4) detection, host, account, type-qualified entity, note, tag, assignment, outcome, user, group, member, triage-rule, audit, health, lockdown, detection-event and entity-scoring reads, plus the `api get` raw-read leaf over any path under the version root, where the credential's role decides the answer.
 Each command's read, write or local effect is published in `command-effects.json` in the package.
-`npx -y @knowttl/vectra-axi api post|put|patch|delete <path> [--body <json>] [--query <pairs>]` sends raw writes to the profile's API without a write scope, preview, confirmation or journal; `VECTRA_AXI_READ_ONLY=1` refuses them.
-Named gated writes require hand-enabled profiles; see the [write reference](https://github.com/knowttl/vectra-axi/blob/main/docs/writes.md) for shipped writes by deployment and write restrictions.
+`npx -y @knowttl/vectra-axi api post|put|patch|delete <path> [--body <json>] [--query <pairs>]` sends raw writes to the profile's API without a preview, confirmation or journal, and `VECTRA_AXI_READ_ONLY=1` refuses them.
+Named gated writes follow the credential's role and any optional profile restriction. See the [write reference](https://github.com/knowttl/vectra-axi/blob/main/docs/writes.md) for shipped writes by deployment and write restrictions.
 
 Run commands non-interactively as `npx -y @knowttl/vectra-axi ...`: no global install needed and no interactive prompts.
 Version pinning is the installer's choice: use `npx -y @knowttl/vectra-axi@<version> ...` to select a specific release.
@@ -208,8 +208,13 @@ See [configuration](https://github.com/knowttl/vectra-axi/blob/main/docs/configu
 
 ## Safety
 
-Named write commands are disabled by default. Every named write previews first and sends only with `--execute` plus a typed `--confirm` naming the exact target; the profile must hand-enable the operation in its `writes` scope.
-`npx -y @knowttl/vectra-axi api post|put|patch|delete <path>` sends immediately with no scope, preview, confirmation or audit journal; read back the target after it.
+The API credential's role decides which writes succeed, and a profile with no write setting allows them all.
+`VECTRA_AXI_READ_ONLY=1` refuses every write, `writes.allowWrites: false` refuses named and raw writes, and a `writes.operations` list keeps exactly its named operations.
+Every named write previews first and sends only with `--execute` plus a typed `--confirm` naming the exact target.
+`npx -y @knowttl/vectra-axi api post|put|patch|delete <path>` sends immediately with no preview, confirmation or audit journal, so read back the target after it.
+A 401 or 403 answer to a write is reported as refused with nothing changed and the vendor's reason.
+Secret values the API returns show as `***redacted***` unless the profile sets `showSecrets: true`, or `VECTRA_AXI_SHOW_SECRETS=true` for an environment profile.
+The profile's own credential and tokens are never shown.
 `VECTRA_AXI_READ_ONLY=1` refuses both named and raw `api` writes for the whole process.
 Unknown outcomes are never replayed: ambiguous named-write timeouts report the audit id, and ambiguous raw writes report `OUTCOME_UNKNOWN`, with read-back guidance instead of resending.
 Known secret values are scrubbed from output and error metadata.

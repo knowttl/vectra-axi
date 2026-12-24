@@ -1,36 +1,39 @@
 # Write reference
 
-[Write gates](#gated-writes) · [Operation scopes](#write-scopes) · [Feeds, Match and triage rules](#feeds-match-and-triage-rules) · [Raw API writes](#raw-api-writes)
+[Write gates](#gated-writes) · [Operation scopes](#write-scopes) · [Secrets](#secrets-the-api-returns) · [Feeds, Match and triage rules](#feeds-match-and-triage-rules) · [Raw API writes](#raw-api-writes)
 
 ## Gated writes
 
-**Named write commands are disabled until a profile explicitly enables the matching operation.**
-Even previews require that scope and may read current state over the network.
+**The API credential's own role and licence decide which writes succeed.**
+A profile with no write setting allows every named write, and previews are allowed whenever the write is.
+Previews may read current state over the network.
+See [write restrictions](#write-scopes) to narrow a profile, and [secrets the API returns](#secrets-the-api-returns) for what output shows.
 Omitting `--execute` previews without sending a mutation.
 `--dry-run` is explicit preview mode and cannot be combined with `--execute`.
 Execution requires both `--execute` and an exact `--confirm` target.
+A 401 or 403 answer to a named write is reported as refused with nothing changed and the vendor's redacted reason, unless an earlier target of the same command was already changed.
 For direct requests, see [raw API writes](#raw-api-writes).
-RUX `notification destination list` and `show --id <id>` redact webhook URLs and tokens.
+RUX `notification destination list` and `show --id <id>` redact webhook URLs and tokens unless the profile sets `showSecrets: true`.
 `notification destination create|edit --config-file <path|->` takes JSON with `destination_type`, `title`, optional `enabled`, and `config` containing `destination_params.url` and optional `event_rules`.
 Edit fully replaces the destination, so supply the original URL and tokens rather than redacted read output.
 Documents containing `***redacted***` are rejected before any preview.
 These are high risk egress operations; `delete --id <id>` stops event delivery.
-Allowlist `rux.notification-destination.create`, `.edit` or `.delete` and confirm `new notification destination` for create or `notification destination <id>` for edit/delete.
+Confirm `new notification destination` for create or `notification destination <id>` for edit/delete.
 The pre-send re-read detects changes, including secret-only changes, but does not provide atomic concurrency protection.
 Group member add/remove/set previews the full member diff; groups drive triage rules and importance.
 Use `--id <id>` with either `--members <comma-separated-list>` or `--members-file <path|->` containing a JSON array.
 An empty JSON array with set clears membership.
 Membership replacement refuses regex and AD groups.
-Enable `<generation>.group.member.set` for these commands and confirm `group <id>`; changed membership before sending is refused.
-Group create/edit/delete requires allowlisted `<generation>.group.<action>` operations.
+Confirm `group <id>`, and changed membership before sending is refused.
+A profile with an operations list needs `<generation>.group.member.set` for these commands and `<generation>.group.<action>` for group create/edit/delete.
 Create requires `--type host|account|ip|domain --name --description --importance` and exactly one of `--members`, `--regex` or `--ad-group-dn`; confirm `new group`.
 QUX regex creation requires release 9.0 and AD creation requires 9.6 when the profile release is known.
 Edit accepts `--id` and one or more of `--name`, `--description` and `--importance`.
 Edit and delete confirm `group <id>` and refuse changed metadata before sending; this re-read is not atomic protection.
 Delete is disruptive because it orphans triage rule references.
-`VECTRA_AXI_READ_ONLY=1` overrides every profile's write opt-in.
+`VECTRA_AXI_READ_ONLY=1` refuses every write on every profile.
 
-These examples preview only, after the matching operations are enabled:
+These examples preview only:
 
 ```sh
 vectra-axi detection tag set --profile onprem --id 42 --tags reviewed,investigating
@@ -104,14 +107,26 @@ If a timeout leaves the outcome unknown, use the audit ID and read-back guidance
 
 ## Write scopes
 
-Add a `writes` object inside the selected profile to opt into specific implemented operations, for example:
+Write settings are optional restrictions on top of the API credential's own permissions.
+
+| Setting | Named writes | Raw `api` writes |
+| --- | --- | --- |
+| No `writes` object, or an environment profile | Every operation | Allowed |
+| `writes.allowWrites: true` without a list | Every operation | Allowed |
+| `writes.operations: [...]` | Exactly the listed operations, so an empty list refuses all | Allowed |
+| `writes.allowWrites: false` | Refused | Refused |
+| `VECTRA_AXI_READ_ONLY=1` | Refused | Refused |
+
+To limit a profile to tag replacement, for example:
 
 ```json
 "writes": {
-  "allowWrites": true,
   "operations": ["qux.detection.tag.set"]
 }
 ```
+
+When Artium hosts the tool it sets `VECTRA_AXI_HOSTED=1`.
+A hosted run keeps the earlier closed defaults: named writes need `writes.allowWrites: true` and a `writes.operations` list, an environment profile cannot write, and raw writes follow `VECTRA_AXI_READ_ONLY` only.
 
 | Operation pattern | Supported scope |
 | --- | --- |
@@ -145,14 +160,26 @@ Documents containing `***redacted***` are rejected before any preview.
 These endpoints configure servers already created through the UI.
 They preview redacted before/after documents, skip unchanged documents, and re-read before sending to detect concurrent changes.
 The re-read is not atomic concurrency protection.
-Execution requires the exact confirmation target `syslog export` or `kafka export`, alongside the existing profile opt-in and operation allowlist.
+Execution requires the exact confirmation target `syslog export` or `kafka export`.
+The preview hides secrets even when the profile sets `showSecrets: true`.
 RUX is unsupported.
 
 Replace `<kind>` with `detection`, `host`, or `account`, except assignments, which support only `host` and `account`, and detection close/open/fixed set, which support only `detection`.
 Replace `<generation>` with `qux` or `rux`.
 Assignment suffixes each require the full operation name, such as `qux.host.assignment.reassign`.
-An absent scope or `allowWrites: false` disables writes; `operations` must be a nonempty array.
 Listing an operation does not implement or authorize an unsupported route.
+
+## Secrets the API returns
+
+Secret values in answers, write results and error texts are shown as `***redacted***` by default, with one help line naming the setting that shows them.
+Set `showSecrets: true` in the profile, or `VECTRA_AXI_SHOW_SECRETS=true` for an environment profile, to show them as the API returns them.
+This covers credential-named fields in raw reads, notification webhook URLs and tokens, syslog and Kafka export secrets, and raw reads of `/api/v2.5/sensor_token` and `/api/v2.5/settings/aws_connectors`, which are refused before sending while secrets are hidden.
+A number is hidden only under a credential name that ends in a secret word, such as `smtp_password` or `signing_key`, so counts like `token_count` stay readable, and booleans like `has_token` always stay readable.
+Private key blocks and JWTs stay hidden even with `showSecrets: true`.
+Write previews and the caller's own echoed input stay hidden either way.
+In a hosted run (`VECTRA_AXI_HOSTED=1`) without `showSecrets`, every answer, write result and refusal is printed exactly as before this setting existed, without the help line.
+In a hosted run `showSecrets: false` follows the rules above, and `showSecrets: true` shows the values.
+The profile's own token, client secret, Basic pair and access tokens are never shown, in plain, URL-encoded, JSON-escaped, base64 or base64url form, and the token exchange route stays refused on every surface.
 
 ## Feeds, Match and triage rules
 
@@ -163,7 +190,7 @@ Create previews with `threat-feed create --name neutral-feed --category cnc --ce
 Edit accepts `--id` plus any of the create fields; existing default fields are preserved.
 `threat-feed file set --id <id> --file <stix>` uploads or replaces a file; `threat-feed file delete --id <id>` removes the file; `threat-feed delete --id <id>` removes the feed.
 All existing-feed writes confirm `threat feed <id>` and re-read metadata before sending; this check is not atomic.
-Writes remain off until a hand-edited profile allowlists the exact operation, default to preview, and require `--execute --confirm` to send.
+Writes default to preview and require `--execute --confirm` to send.
 
 Use `match enablement show --device SYNTH0001`, `match ruleset show --uuid <uuid>` and `match assignment list` to read Match state.
 `match enablement set --device SYNTH0001 --value true` previews a disruptive change and warns that changing state causes a reboot.
@@ -174,7 +201,7 @@ The RUX multipart `/vectra-match/rules/` route is deprecated; the documented suc
 `match ruleset delete --uuid <uuid>` confirms `match ruleset <uuid>`.
 `match assignment set|delete --device SYNTH0001 --uuid <uuid>` adds or removes one ruleset on one device and confirms `match assignment SYNTH0001 ruleset <uuid>`.
 Match writes re-read before sending, without atomic concurrency protection; upload previews and journals contain only file metadata, never file bytes.
-`VECTRA_AXI_READ_ONLY=1` overrides that opt-in.
+`VECTRA_AXI_READ_ONLY=1` refuses them.
 Uploads accept regular file paths only, never stdin, and refuse files over 5,000,000 bytes before any request.
 The sender verifies the file digest again before sending; preview and journal record only the name, size and SHA-256 digest, never file bytes or paths.
 Read back after an unknown outcome; never replay it.
@@ -184,7 +211,7 @@ Use `triage rule create --rule-file rule.json`, `triage rule edit --id 7 --rule-
 The complete document requires `description`, `detection_category`, `triage_category`, `detection`, `is_whitelist`, `source_conditions` and `additional_conditions`.
 Conditions are null or `{"OR":[{"AND":[{"ANY_OF":{"field":"host","label":"Host","values":[{"value":7,"label":"Example host"}],"groups":[]}}]}]}`; `NONE_OF` is also supported.
 Edit previews full before/after documents; delete previews the full rule.
-Execution needs an allowlisted `{qux,rux}.triage-rule.{create,edit,delete}` operation and exact `--execute --confirm 'new triage rule'` or `--confirm 'triage rule 7'`.
+Execution needs exact `--execute --confirm 'new triage rule'` or `--confirm 'triage rule 7'`.
 Edit and delete refuse changed rules before sending; the client-side re-read is not atomic.
 There is no lockdown execution command.
 QUX lockdown status requires the corresponding Microsoft Defender ATP or AD Lockdown integration.
@@ -196,12 +223,14 @@ Triage rules describe automation and do not establish that a detection is benign
 `vectra-axi api post|put|patch|delete <path>` sends one request to the selected profile's API with its credential.
 The path is absolute under `/api/v<version>/` or relative to it.
 Pass query parameters with `--query 'name=value&...'` and a JSON body with `--body '<json>'`.
-It needs no `writes` scope, `--execute`, `--confirm` or journal, and it does not preview or re-read state.
+It needs no `writes.operations` entry, `--execute`, `--confirm` or journal, and it does not preview or re-read state.
 `VECTRA_AXI_READ_ONLY=1` (or `true`) refuses it with `READ_ONLY` before loading configuration, resolving credentials or sending a request.
+`writes.allowWrites: false` in the selected profile refuses it with `WRITES_DISABLED` before resolving credentials, except in a hosted run.
 See [configuration](configuration.md#paths-and-selection) for accepted values and how invalid values fail closed.
 Destinations stay on the profile origin under the versioned API root.
 Paths outside the profile's versioned API root, including the unversioned `/oauth2/token` path, are refused with `DESTINATION_DENIED`.
-Blocked credential-export routes and the versioned QUX OAuth token route (`/api/v2.5/oauth2/token`) are refused with `OPERATION_BLOCKED`, including percent-encoded spellings.
+The versioned QUX OAuth token route (`/api/v2.5/oauth2/token`) is refused with `OPERATION_BLOCKED`, including percent-encoded spellings and a segment suffix after a dot, a comma or white space.
+Routes that return vendor secrets are refused the same way while secrets are hidden.
 Use a path with no query string, fragment, empty interior segment, `.` or `..` segment, or encoded `/` or `\\`.
 The request sends query names and values using standard form decoding and serialization.
 On success, the output echoes the request method and a redacted URL.
@@ -211,7 +240,10 @@ Redaction of the URL echo leaves the transmitted URL unchanged.
 The path is positional.
 An extra positional argument fails with `VALIDATION_ERROR` and omits the argument from the error.
 An unknown flag with an inline value, such as `--path=...`, fails with `VALIDATION_ERROR` and names only the flag.
-A 401 fails with `AUTH_FAILED`, a 403 with `ACCESS_DENIED` and any other non-2xx answer with `REQUEST_FAILED`; a lost response fails with `OUTCOME_UNKNOWN`, so read back the target before sending again.
+A 401 fails with `AUTH_FAILED` and a 403 with `ACCESS_DENIED`, reported as refused with nothing changed and the vendor's redacted reason.
+Any other non-2xx answer fails with `REQUEST_FAILED`.
+A lost response fails with `OUTCOME_UNKNOWN`, so read back the target before sending again.
+An error raised before the request is handed to the network says the write was not sent.
 
 ```sh
 vectra-axi api post /api/v2.5/detections/42/notes --profile onprem --body '{"note":"Investigation started"}'

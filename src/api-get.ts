@@ -4,6 +4,8 @@ import { apiPath, apiUrl, echoedApiUrl } from "./api-write.js";
 import { inventory } from "./catalogue.js";
 import type { CapabilityOperation } from "./inventory/schema.js";
 import { fieldSelection, type Session } from "./session.js";
+import { shorten } from "./redact.js";
+import { envBoolean, HOSTED_ENV } from "./profiles.js";
 
 // API-01: raw reads. `api get <route>` sends one GET to any path under the
 // profile's version root, as the raw writes do, and the credential's role
@@ -35,7 +37,8 @@ export function rawRecord(operation: string): CapabilityOperation {
   }
   if (record.disposition === "blocked") {
     throw new AxiError(`Refusing sensitive Vectra route: ${operation}`, "OPERATION_BLOCKED", [
-      "Credential, token and secret routes stay blocked on every surface, including raw reads",
+      envBoolean(HOSTED_ENV) ? "Credential, token and secret routes stay blocked on every surface, including raw reads"
+        : "The tool's own credential and token routes stay blocked on every surface. Raw reads of routes that return vendor secrets need showSecrets: true",
     ]);
   }
   if (record.disposition !== "named") {
@@ -107,7 +110,7 @@ export function rawRoute(flags: ReadonlyMap<string, string | boolean>): RawRoute
 }
 
 async function runRouteGet(session: Session, route: RawRoute, full: boolean): Promise<LeafResult> {
-  const url = apiUrl(session.profile, route.path, route.rawQuery, "Raw API reads");
+  const url = apiUrl(session.profile, route.path, route.rawQuery, "Raw API reads", session.showSecrets, session.legacySecrets);
   const { body } = await session.requestPath(url);
   const request = { method: "GET", url: echoedApiUrl(session.profile, { text: session.redactText }, route.path, route.rawQuery) };
   const result = truncateValue(body, full);
@@ -263,9 +266,7 @@ function project(row: Record<string, unknown>, fields: readonly string[]): Recor
 }
 
 function truncateValue(value: unknown, full: boolean): unknown {
-  if (typeof value === "string" && !full && value.length > RAW_TRUNCATE_AT) {
-    return `${value.slice(0, RAW_TRUNCATE_AT)}\n... (truncated, ${value.length} chars total)`;
-  }
+  if (typeof value === "string" && !full) return shorten(value, RAW_TRUNCATE_AT) ?? value;
   if (Array.isArray(value)) return value.map((entry) => truncateValue(entry, full));
   if (typeof value === "object" && value !== null) {
     return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, truncateValue(entry, full)]));

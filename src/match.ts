@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { LeafResult } from "./notes.js";
 import { describeMultipartFile, resourceDigest, type Session } from "./session.js";
 import type { MutationCoordinator, MutationDefinition } from "./writes.js";
+import { rejection } from "./writes.js";
 
 export type MatchAction = "enablement.set" | "ruleset.upload" | "ruleset.delete" | "assignment.set" | "assignment.delete";
 const warning = "Vectra Match requires a valid licence to enable, upload rules or add assignments. Changing enablement causes a reboot. Disabling a previously enabled device is permitted after licence expiry. Pre-send reads are not atomic.";
@@ -109,7 +110,7 @@ export async function runMatchWrite(session: Session, coordinator: MutationCoord
   if (result.kind === "noop") return { failed: false, output: { ...common, state: "already in desired state (no-op)" } };
   if (result.kind === "success") return { failed: false, output: { ...common, state: "success", audit: result.auditId } };
   return { failed: true, output: { ...common, audit: result.auditId,
-    error: result.kind === "failed" ? `Match mutation rejected with status ${result.status}` : result.guidance,
+    error: result.kind === "failed" ? rejection(result, `Match mutation`) : result.guidance,
     help: ["Read back Match enablement, ruleset or assignment state before doing anything else; never replay an unknown outcome"],
   } };
 }

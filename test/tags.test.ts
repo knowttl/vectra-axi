@@ -106,7 +106,7 @@ it("does not send an already matching RUX tag set", async () => {
 });
 
 it.each([
-  ["without opt-in", { ...ruxProfile, writes: undefined }, undefined, [], "WRITES_DISABLED"],
+  ["with writes turned off", { ...ruxProfile, writes: { allowWrites: false } }, undefined, [], "WRITES_DISABLED"],
   ["forced read-only", ruxProfile, "1", [], "WRITES_DISABLED"],
   ["outside the allowlist", { ...ruxProfile, writes: { allowWrites: true, operations: ["rux.account.tag.set"] } }, undefined, [], "OPERATION_NOT_WRITABLE"],
   ["without confirmation", ruxProfile, undefined, [], "CONFIRM_REQUIRED"],
@@ -298,7 +298,7 @@ it("reports a definitive failure when the server rejects the replace", async () 
   const result = await run(["host", "tag", "set", "--id", "7", "--tags", "b", "--execute", "--confirm", "host 7"], "host");
   expect(result.failed).toBe(true);
   expect(result.output).toMatchObject({
-    error: "tag replace for host 7 was rejected with status 403",
+    error: "The API refused the write with HTTP 403 and nothing was changed",
     audit: expect.any(String),
   });
   expect(auditLines().filter((line) => line.kind === "outcome"))
@@ -332,7 +332,8 @@ it("reports OUTCOME_UNKNOWN without replay when the send times out", async () =>
     .toEqual([expect.objectContaining({ id: auditId, httpStatus: 0, outcome: "OUTCOME_UNKNOWN" })]);
 });
 
-it("refuses writes without hand opt-in", async () => {
+it("refuses writes in a hosted run without a write setting", async () => {
+  vi.stubEnv("VECTRA_AXI_HOSTED", "1");
   const seen: { method: string; url: string; body?: string }[] = [];
   const profile = selected({ kind: "qux", origin: "https://fixture.invalid", apiVersion: "2.5",
     auth: "token", tokenEnv: "SENTINEL_TOKEN" });

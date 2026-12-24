@@ -4,6 +4,7 @@ import { desiredNote } from "./note-add.js";
 import type { LeafResult } from "./notes.js";
 import type { Session } from "./session.js";
 import type { MutationCoordinator, MutationDefinition } from "./writes.js";
+import { rejection } from "./writes.js";
 
 function invalid(message: string): never {
   throw new AxiError(message, "VALIDATION_ERROR", ["Run `vectra-axi assignment resolve --help`"]);
@@ -81,5 +82,5 @@ export async function runAssignmentResolve(
   if (result.kind === "success") return { failed: false, output: { ...output, audit: result.auditId } };
   if (result.kind === "noop") return { failed: false, output };
   return { failed: true, output: { ...output, audit: result.auditId,
-    error: result.kind === "failed" ? `Resolution for ${target} was rejected with status ${result.status}` : result.guidance } };
+    error: result.kind === "failed" ? rejection(result, `Resolution for ${target} was`) : result.guidance } };
 }

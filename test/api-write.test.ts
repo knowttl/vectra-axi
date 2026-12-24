@@ -105,11 +105,35 @@ it.each([
   expect(calls).toEqual([]);
 });
 
-it("keeps dedicated write commands gated on the same profile that sends raw writes", async () => {
+it("refuses dedicated writes when the profile turns writes off", async () => {
+  writeFileSync(configPath, JSON.stringify({ profiles: { lab: { ...qux, writes: { allowWrites: false } }, cloud: rux } }));
+  const { calls, transport } = fake({ status: 200, bodyText: '{"tags":[]}' });
+  const named = await run(["detection", "tag", "set", "--profile", "lab", "--id", "42", "--tags", "reviewed", "--execute"], transport);
+  expect(named).toMatchObject({ code: "WRITES_DISABLED", error: expect.stringContaining("writes.allowWrites is false") });
+  expect(calls.filter(({ method }) => method !== "GET")).toEqual([]);
+});
+
+it("refuses raw writes when the profile turns writes off, before credentials or HTTP", async () => {
+  writeFileSync(configPath, JSON.stringify({ profiles: { lab: { ...qux, writes: { allowWrites: false } }, cloud: rux } }));
+  const { calls, transport } = fake();
+  const raw = await run(["api", "post", "detections/42/notes", "--profile", "lab", "--body", "{}"], transport);
+  expect(raw).toMatchObject({ code: "WRITES_DISABLED", error: "blocked: writes.allowWrites is false and refuses api post" });
+  expect(calls).toEqual([]);
+});
+
+it("lets a dedicated write preview run on a profile with no write setting", async () => {
   const { calls, transport } = fake({ status: 200, bodyText: '{"tags":[]}' });
   const output = await run(["detection", "tag", "set", "--profile", "lab", "--id", "42", "--tags", "reviewed", "--execute"], transport);
-  expect(output).toMatchObject({ code: "WRITES_DISABLED" });
+  expect(output).toMatchObject({ code: "CONFIRM_REQUIRED" });
   expect(calls.filter(({ method }) => method !== "GET")).toEqual([]);
+});
+
+it("keeps raw writes on today's rule in a hosted run: only VECTRA_AXI_READ_ONLY refuses them", async () => {
+  vi.stubEnv("VECTRA_AXI_HOSTED", "1");
+  writeFileSync(configPath, JSON.stringify({ profiles: { lab: { ...qux, writes: { allowWrites: false, operations: ["qux.detection.tag.set"] } }, cloud: rux } }));
+  const { calls, transport } = fake({ status: 200, bodyText: "{}" });
+  expect(await run(["api", "post", "detections/42/notes", "--profile", "lab", "--body", "{}"], transport)).toMatchObject({ status: 200 });
+  expect(calls.map(({ method }) => method)).toEqual(["POST"]);
 });
 
 it.each([

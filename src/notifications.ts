@@ -6,6 +6,7 @@ import type { LeafResult } from "./notes.js";
 import { containsRedactedPlaceholder, type SecretRedactor } from "./redact.js";
 import type { Session } from "./session.js";
 import type { MutationCoordinator, MutationDefinition } from "./writes.js";
+import { rejection } from "./writes.js";
 
 const configSchema = z.strictObject({
   event_rules: z.record(z.string(), z.unknown()).optional(),
@@ -37,9 +38,9 @@ function destinationId(flags: ReadonlyMap<string, string | boolean>): string {
   return id;
 }
 
-async function readDestinations(session: Session, id?: string): Promise<Destination[]> {
+async function readDestinations(session: Session, id?: string, hideSecrets = false): Promise<Destination[]> {
   const { body } = await session.request(`rux.notification-destination.${id === undefined ? "list" : "show"}`,
-    id === undefined ? {} : { pathParams: { id } });
+    { ...(id === undefined ? {} : { pathParams: { id } }), ...(hideSecrets ? { hideSecrets } : {}) });
   const parsed = id === undefined ? z.object({ destinations: z.array(rowSchema).max(24) }).safeParse(body)
     : z.object({ destination: rowSchema }).transform(({ destination }) => ({ destinations: [destination] })).safeParse(body);
   if (!parsed.success || new Set(parsed.data.destinations.map((row) => row.id)).size !== parsed.data.destinations.length
@@ -99,7 +100,7 @@ export async function runNotificationWrite(
   let before: Destination[] | undefined;
   let fingerprints: (string | undefined)[] | undefined;
   const readState = async () => {
-    const rows = await readDestinations(session, id);
+    const rows = await readDestinations(session, id, true);
     const fresh = rows.map((row) => redactor.notificationState(row.id));
     if (before && (!isDeepStrictEqual(before, rows) || !isDeepStrictEqual(fingerprints, fresh))) throw new AxiError(
       "Notification destinations changed before sending", "VERSION_CONFLICT", ["Preview the changed destinations before retrying"],
@@ -107,7 +108,7 @@ export async function runNotificationWrite(
     if (action === "create" && (rows.length >= 24 || rows.some((row) => row.title === payload!.title))) throw new AxiError(
       "Destination limit or duplicate title prevents creation", "VERSION_CONFLICT", ["Read the destination list and choose a unique title within the 24-destination limit"],
     );
-    if (action === "edit" && (await readDestinations(session)).some((row) => row.id !== id && row.title === payload!.title)) throw new AxiError(
+    if (action === "edit" && (await readDestinations(session, undefined, true)).some((row) => row.id !== id && row.title === payload!.title)) throw new AxiError(
       "Duplicate title prevents edit", "VERSION_CONFLICT", ["Read the destination list and choose a unique title within the 24-destination limit"],
     );
     before = rows;
@@ -120,13 +121,13 @@ export async function runNotificationWrite(
   });
   const common = { profile: session.profile.name, operation: definition.operation, target, warning };
   if (result.kind === "dry-run") return { failed: false, output: {
-    ...common, before, after: payload ? redactor.payload(payload) : null,
+    ...common, before, after: payload ? redactor.payload(payload, { hide: true, mark: false }) : null,
     help: [`Re-run with --execute --confirm '${target}' to ${action} the destination`],
   } };
   if (result.kind === "success") return { failed: false, output: { ...common, state: "success", audit: result.auditId } };
   if (result.kind === "noop") return { failed: false, output: { ...common, state: "no-op" } };
   return { failed: true, output: { ...common, audit: result.auditId,
-    error: result.kind === "failed" ? `Destination ${action} rejected with status ${result.status}` : result.guidance,
+    error: result.kind === "failed" ? rejection(result, `Destination ${action}`) : result.guidance,
     help: ["Read back with `vectra-axi notification destination list` before doing anything else; never replay an unknown outcome"],
   } };
 }

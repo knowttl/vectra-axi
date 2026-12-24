@@ -24,13 +24,16 @@ An absent default file means unconfigured state; an invalid file or missing expl
 | `VECTRA_AXI_CONFIG` | Config path; overridden by `--config` |
 | `VECTRA_AXI_PROFILE` | Profile name; overridden by `--profile` |
 | `VECTRA_AXI_READ_ONLY` | `1` or `true` forces read-only for named and raw `api` writes. `0`, `false` or unset is off. Other values, including an empty string, fail closed with `CONFIG_INVALID`. Boolean values are case-insensitive. |
+| `VECTRA_AXI_SHOW_SECRETS` | `1` or `true` shows [secret values the API returns](writes.md#secrets-the-api-returns) for an environment profile. File profiles use `showSecrets: true`. Other values fail closed with `CONFIG_INVALID`. |
+| `VECTRA_AXI_HOSTED` | Set to `1` by a host such as Artium. Absent write and secret settings then keep writes off and secrets hidden, as before this release. Other values fail closed with `CONFIG_INVALID`. |
 | `VECTRA_AXI_WRITE_LOG` | Named write journal path; defaults to `writes.log` in the state directory |
 | `VECTRA_AXI_TOKEN` | Default token SecretRef and env profile token |
 | `VECTRA_AXI_CLIENT_SECRET` | Default clientSecret SecretRef and env profile OAuth secret |
 
 Profile selection follows `--profile`, `VECTRA_AXI_PROFILE`, a complete env profile, `defaultProfile`, then the sole configured profile.
 An env profile sets `VECTRA_AXI_KIND`, `VECTRA_AXI_ORIGIN`, `VECTRA_AXI_API_VERSION`, `VECTRA_AXI_AUTH`, and `VECTRA_AXI_TOKEN` or both `VECTRA_AXI_CLIENT_ID` and `VECTRA_AXI_CLIENT_SECRET`.
-Optional fields use `VECTRA_AXI_APPLIANCE_RELEASE` and `VECTRA_AXI_CA_BUNDLE`.
+Optional fields use `VECTRA_AXI_APPLIANCE_RELEASE`, `VECTRA_AXI_CA_BUNDLE` and `VECTRA_AXI_SHOW_SECRETS`.
+An env profile has no write restrictions of its own, so it allows reads and writes unless `VECTRA_AXI_READ_ONLY` is set.
 Partial env profiles fail with `CONFIG_INVALID`; explicit file profile selection ignores those field variables.
 Multiple profiles without a selection normally report `PROFILE_AMBIGUOUS`.
 Names match exactly, and `defaultProfile` must name an existing profile.

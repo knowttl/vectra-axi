@@ -32,7 +32,7 @@ type Argument = { name: string; description: string };
 
 function apiWriteEntry(method: string, examples: readonly string[]) {
   return {
-    description: `Send one raw ${method} to a permitted API path on the selected QUX or RUX profile. Set VECTRA_AXI_READ_ONLY=1 to disable writes.`,
+    description: `Send one raw ${method} to a permitted API path on the selected QUX or RUX profile. The credential's role decides it, and VECTRA_AXI_READ_ONLY=1 refuses it.`,
     argument: { name: "path", description: "API path under /api/v<version>/, absolute or relative to it, without a query string (required)" },
     flags: {
       ...globals,
@@ -1000,7 +1000,7 @@ export const catalogue: Readonly<Record<string, {
       ...globals,
       device: { kind: "value", valueName: "serial", description: "Device serial (required)" },
       value: { kind: "value", valueName: "true|false", description: "Desired enablement (required); changing state causes a reboot; enabling requires a valid Match licence" },
-      execute: { kind: "boolean", description: "Send the mutation; default preview only; requires hand-edited profile opt-in and allowlist" },
+      execute: { kind: "boolean", description: "Send the mutation, previewing by default, within the profile's optional write restrictions" },
       "dry-run": { kind: "boolean", description: "Preview without sending (default)" },
       confirm: { kind: "value", valueName: "target", description: "Exact preview target required with --execute" },
     },
@@ -1011,7 +1011,7 @@ export const catalogue: Readonly<Record<string, {
     flags: {
       ...globals,
       file: { kind: "value", valueName: "path", description: "Regular ruleset file path only, never stdin; maximum 5000000 bytes; preview and journal contain metadata only (required)" },
-      execute: { kind: "boolean", description: "Send the mutation; default preview only; requires hand-edited profile opt-in and allowlist" },
+      execute: { kind: "boolean", description: "Send the mutation, previewing by default, within the profile's optional write restrictions" },
       "dry-run": { kind: "boolean", description: "Preview without sending (default)" },
       confirm: { kind: "value", valueName: "target", description: "Exact preview target required with --execute" },
     },
@@ -1022,7 +1022,7 @@ export const catalogue: Readonly<Record<string, {
     flags: {
       ...globals,
       uuid: { kind: "value", valueName: "uuid", description: "Ruleset UUID (required)" },
-      execute: { kind: "boolean", description: "Send the mutation; default preview only; requires hand-edited profile opt-in and allowlist" },
+      execute: { kind: "boolean", description: "Send the mutation, previewing by default, within the profile's optional write restrictions" },
       "dry-run": { kind: "boolean", description: "Preview without sending (default)" },
       confirm: { kind: "value", valueName: "target", description: "Exact preview target required with --execute" },
     },
@@ -1034,7 +1034,7 @@ export const catalogue: Readonly<Record<string, {
       ...globals,
       device: { kind: "value", valueName: "serial", description: "Device serial (required)" },
       uuid: { kind: "value", valueName: "uuid", description: "Ruleset UUID (required)" },
-      execute: { kind: "boolean", description: "Send the mutation; default preview only; requires hand-edited profile opt-in and allowlist" },
+      execute: { kind: "boolean", description: "Send the mutation, previewing by default, within the profile's optional write restrictions" },
       "dry-run": { kind: "boolean", description: "Preview without sending (default)" },
       confirm: { kind: "value", valueName: "target", description: "Exact preview target required with --execute" },
     },
@@ -1046,7 +1046,7 @@ export const catalogue: Readonly<Record<string, {
       ...globals,
       device: { kind: "value", valueName: "serial", description: "Device serial (required)" },
       uuid: { kind: "value", valueName: "uuid", description: "Ruleset UUID (required)" },
-      execute: { kind: "boolean", description: "Send the mutation; default preview only; requires hand-edited profile opt-in and allowlist" },
+      execute: { kind: "boolean", description: "Send the mutation, previewing by default, within the profile's optional write restrictions" },
       "dry-run": { kind: "boolean", description: "Preview without sending (default)" },
       confirm: { kind: "value", valueName: "target", description: "Exact preview target required with --execute" },
     },

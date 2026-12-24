@@ -2,6 +2,7 @@ import { AxiError } from "axi-sdk-js";
 import type { LeafResult } from "./notes.js";
 import type { Session } from "./session.js";
 import type { MutationCoordinator, MutationDefinition } from "./writes.js";
+import { rejection } from "./writes.js";
 
 export const OUTCOME_CATEGORIES = ["benign_true_positive", "malicious_true_positive", "false_positive", "internal"] as const;
 
@@ -74,7 +75,7 @@ export async function runAssignmentOutcomeWrite(
   if (result.kind === "success") return { failed: false, output: { ...common, state: "success", audit: result.auditId } };
   return { failed: true, output: {
     ...common, audit: result.auditId,
-    error: result.kind === "failed" ? `Assignment outcome ${action} rejected with status ${result.status}` : result.guidance,
+    error: result.kind === "failed" ? rejection(result, `Assignment outcome ${action}`) : result.guidance,
     help: [`Read back with \`vectra-axi assignment outcome ${action === "create" ? "list" : `show --id ${id}`} --profile ${session.profile.name}\` before doing anything else; never replay an unknown outcome`],
   } };
 }

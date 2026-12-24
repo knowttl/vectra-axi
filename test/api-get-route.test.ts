@@ -74,6 +74,7 @@ it("keeps credential-named fields and the tool's own credential redacted", async
   const output = await run(["api", "get", "settings/future", "--profile", "lab"], transport);
   expect(output.result).toEqual({ name: "syslog-a", api_key: "***redacted***",
     nested: { client_secret: "***redacted***", hint: "***redacted***" }, tokens_shown: true });
+  expect(output.help).toEqual([expect.stringContaining("showSecrets: true")]);
 });
 
 it.each([

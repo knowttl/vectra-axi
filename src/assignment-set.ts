@@ -4,6 +4,7 @@ import { collect } from "./collections.js";
 import type { LeafResult } from "./notes.js";
 import type { Session } from "./session.js";
 import type { MutationCoordinator, MutationDefinition } from "./writes.js";
+import { rejection } from "./writes.js";
 
 // WRITE-03: desired-state host/account assignment set through the WRITE-00
 // gate pipeline. The upstream contract (VAT create_account_assignment,
@@ -288,10 +289,14 @@ export async function runAssignmentSet(
   }
   const target = owner(kind, id);
   const previewCommand = setCommand(session, flags, kind, id, desired);
-  // The routing read runs before the coordinator: it selects the POST, PUT
-  // or DELETE definition and validates the target user ahead of the
-  // preview. The coordinator's preview read reuses it, and the pre-send
-  // re-read repeats both reads for the conflict and existence checks.
+  // The routing read runs after the write gates but before the preview: it
+  // selects the POST, PUT or DELETE definition and validates the target user.
+  // The coordinator's preview read reuses it, and the pre-send re-read
+  // repeats both reads for the conflict and existence checks.
+  const operation = (name: string) => `${session.profile.kind}.${kind}.assignment.${name}`;
+  coordinator.gate("user" in desired
+    ? [{ operation: operation("create"), method: "POST" }, { operation: operation("reassign"), method: "PUT" }]
+    : [{ operation: operation("unassign"), method: "DELETE" }]);
   const routed = await readOpenAssignment(session, kind, id, previewCommand);
   if ("user" in desired) await readUser(session, desired.user);
   const definition = definitionFor(session, kind, id, routed, desired);
@@ -362,7 +367,7 @@ export async function runAssignmentSet(
       type: kind,
       id,
       operation: definition.operation,
-      error: `assignment for ${target} was rejected with status ${result.status}`,
+      error: rejection(result, `assignment for ${target} was`),
       audit: result.auditId,
       help: [`Read back \`${listCommand(session, flags, kind, id)}\` before doing anything else`],
     } };

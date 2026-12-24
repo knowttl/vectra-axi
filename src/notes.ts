@@ -1,6 +1,7 @@
 import { AxiError } from "axi-sdk-js";
 import { z } from "zod";
 import type { Session } from "./session.js";
+import { shorten } from "./redact.js";
 
 // READ-03 and RUX-04 (part a): detection/host/account notes and tags through
 // their actual versioned routes. Notes come only from the dedicated notes resource; the
@@ -134,11 +135,11 @@ export async function runNoteList(
   let truncated = false;
   const rows = notes.map((entry) => {
     const text = entry.note;
-    const preview = !full && typeof text === "string" && text.length > NOTE_TRUNCATE_AT;
-    if (preview) truncated = true;
+    const preview = !full && typeof text === "string" ? shorten(text, NOTE_TRUNCATE_AT) : undefined;
+    if (preview !== undefined) truncated = true;
     return {
       id: entry.id,
-      ...(text === undefined ? {} : { note: preview ? `${text.slice(0, NOTE_TRUNCATE_AT)}\n... (truncated, ${text.length} chars total)` : text }),
+      ...(text === undefined ? {} : { note: preview ?? text }),
     };
   });
   return { failed: false, output: {

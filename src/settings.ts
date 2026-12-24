@@ -7,6 +7,7 @@ import type { Session } from "./session.js";
 import { resourceDigest } from "./session.js";
 import { redactExportSettings, containsRedactedPlaceholder } from "./redact.js";
 import type { MutationCoordinator, MutationDefinition } from "./writes.js";
+import { rejection } from "./writes.js";
 
 const warning = "High risk: changes what is monitored or dropped across the appliance.";
 const target = "internal network";
@@ -107,7 +108,7 @@ export async function runInternalNetworkSet(
   if (result.kind === "success") return { failed: false, output: { ...common, after: desired, audit: result.auditId } };
   return { failed: true, output: {
     ...common, audit: result.auditId,
-    error: result.kind === "failed" ? `Internal-network change rejected with status ${result.status}` : result.guidance,
+    error: result.kind === "failed" ? rejection(result, `Internal-network change`) : result.guidance,
     help: [`Read back with \`vectra-axi setting internal-network show --profile ${session.profile.name}\` before doing anything else; never replay an unknown outcome`],
   } };
 }
@@ -147,7 +148,7 @@ export async function runExportSettingSet(
   let before: unknown;
   let beforeDigest: string | undefined;
   const readState = async () => {
-    const fresh = await session.request(`qux.setting.${kind}.show`, {});
+    const fresh = await session.request(`qux.setting.${kind}.show`, { hideSecrets: true });
     if (!document.safeParse(fresh.body).success || !fresh.bodyDigest) throw new AxiError(
       "Cannot determine export settings", "MALFORMED_RESPONSE", ["Read the settings before retrying"],
     );
@@ -174,7 +175,7 @@ export async function runExportSettingSet(
   if (result.kind === "success") return { failed: false, output: { ...common, audit: result.auditId } };
   return { failed: true, output: {
     ...common, audit: result.auditId,
-    error: result.kind === "failed" ? `Export settings rejected with status ${result.status}` : result.guidance,
+    error: result.kind === "failed" ? rejection(result, `Export settings`) : result.guidance,
     help: ["Read the export settings before doing anything else; never replay an unknown outcome"],
   } };
 }

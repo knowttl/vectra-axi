@@ -2,8 +2,10 @@ import { readFileSync } from "node:fs";
 import { AxiError } from "axi-sdk-js";
 import { z } from "zod";
 import { NOTE_TRUNCATE_AT, noteOwnerId, type LeafResult, type NoteKind } from "./notes.js";
+import { shorten } from "./redact.js";
 import type { Session } from "./session.js";
 import type { MutationCoordinator, MutationDefinition } from "./writes.js";
+import { rejection } from "./writes.js";
 
 // WRITE-N (2a): desired-state note edit and note delete for one detection,
 // host or account through the WRITE-00 gate pipeline.
@@ -131,9 +133,7 @@ export function desiredEditText(
 // Long note text keeps the READ-03 preview shape: the first 1200
 // characters with the total, so before/after previews stay bounded.
 export function previewNoteText(text: string): string {
-  return text.length > NOTE_TRUNCATE_AT
-    ? `${text.slice(0, NOTE_TRUNCATE_AT)}\n... (truncated, ${text.length} chars total)`
-    : text;
+  return shorten(text, NOTE_TRUNCATE_AT) ?? text;
 }
 
 async function readNoteEntries(session: Session, kind: NoteKind, id: number): Promise<NoteEntry[]> {
@@ -181,11 +181,12 @@ export async function runNoteEdit(
     ]);
   }
   const owner = target(kind, id, noteId);
-  // The routing read runs before the coordinator: an edit needs the
-  // current text for its before/after preview, so a missing note is
+  // The routing read runs after the write gates but before the preview: an
+  // edit needs the current text for its before/after preview, so a missing note is
   // refused before any preview rather than sent blind. The coordinator's
   // preview read reuses it, and the pre-send re-read repeats it for the
   // conflict check.
+  coordinator.gate([{ operation: operation(session, kind, "edit"), method: "PATCH" }]);
   const routed = findNote(await readNoteEntries(session, kind, id), noteId);
   if (routed === null) missingNote(session, flags, kind, id, noteId);
   const definition: MutationDefinition = {
@@ -272,7 +273,7 @@ export async function runNoteEdit(
       id,
       noteId,
       operation: definition.operation,
-      error: `note edit for ${owner} was rejected with status ${result.status}`,
+      error: rejection(result, `note edit for ${owner} was`),
       audit: result.auditId,
       help: [`Read back \`${listCommand(session, flags, kind, id)}\` before doing anything else`],
     } };
@@ -378,7 +379,7 @@ export async function runNoteDelete(
       id,
       noteId,
       operation: definition.operation,
-      error: `note delete for ${owner} was rejected with status ${result.status}`,
+      error: rejection(result, `note delete for ${owner} was`),
       audit: result.auditId,
       help: [`Read back \`${listCommand(session, flags, kind, id)}\` before doing anything else`],
     } };

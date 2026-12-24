@@ -35,10 +35,10 @@ import { runNoteAdd } from "./note-add.js";
 import { runNoteBulk } from "./note-bulk.js";
 import { runEntityClose } from "./entity-close.js";
 import { noteEntryId, runNoteDelete, runNoteEdit } from "./note-edit.js";
-import { configPath, envProfile, loadConfig, selectProfile } from "./profiles.js";
+import { configPath, envProfile, loadConfig, profileAccess, selectProfile, writePosture } from "./profiles.js";
 import { SKILL_HINT_LINE, needsSkillHint } from "./skill-hint.js";
 import { authStatus } from "./auth.js";
-import { SecretRedactor } from "./redact.js";
+import { SecretRedactor, SHOW_SECRETS_HINT } from "./redact.js";
 import { createSession, nodeTransport, type RawTransport } from "./session.js";
 import { runTagBulk, type BulkTagAction } from "./tags-bulk.js";
 import { runTagSet } from "./tags.js";
@@ -80,10 +80,10 @@ export async function main(argv = process.argv.slice(2), transport: RawTransport
   const bareHome = argv.length === 0;
   let invocation: ReturnType<typeof parseInvocation>;
   const redactor = new SecretRedactor();
-  redactor.add(process.env.VECTRA_AXI_TOKEN);
-  redactor.add(process.env.VECTRA_AXI_CLIENT_SECRET);
+  redactor.addCredential(process.env.VECTRA_AXI_TOKEN);
+  redactor.addCredential(process.env.VECTRA_AXI_CLIENT_SECRET);
   const stdout = {
-    write: (chunk: string) => process.stdout.write(redactor.text(chunk)),
+    write: (chunk: string) => process.stdout.write(redactor.finishText(redactor.text(chunk))),
     on: process.stdout.on.bind(process.stdout),
   };
   await runAxiCli({
@@ -94,13 +94,13 @@ export async function main(argv = process.argv.slice(2), transport: RawTransport
     topLevelHelp: "",
     stdout,
     formatError: (error) => ({
-      output: `${encode(redactor.value({
+      output: `${encode(withNotice(redactor.value({
         error: error instanceof Error ? error.message : String(error),
         code: error instanceof AxiError ? error.code : "UNKNOWN",
         ...redactor.responseDiagnostics.forError(error),
         ...(redactor.acceptedMutationDiagnostics.length ? { warnings: redactor.acceptedMutationDiagnostics } : {}),
         help: error instanceof AxiError ? error.suggestions : [],
-      }))}\n`,
+      }) as Record<string, unknown>))}\n`,
       exitCode: error instanceof AxiError ? exitCodeForError(error) : 1,
     }),
     home: () => guarded(async () => state()),
@@ -296,6 +296,14 @@ export async function main(argv = process.argv.slice(2), transport: RawTransport
     },
   });
 
+  // One showSecrets notice, only when the output holds a hidden vendor value.
+  function withNotice<T extends object>(output: T): T {
+    const { value, hidden } = redactor.finish(output);
+    if (!hidden || redactor.legacy) return value;
+    const help = (value as { help?: unknown }).help;
+    return Object.assign(value, { help: [...(Array.isArray(help) ? help : []), SHOW_SECRETS_HINT] });
+  }
+
   // Await async failures before applying the synchronous redactor boundary,
   // so the SDK only receives scrubbed errors.
   async function guarded<T>(work: () => Promise<T>): Promise<T> {
@@ -303,10 +311,10 @@ export async function main(argv = process.argv.slice(2), transport: RawTransport
       const result = await work();
       // Collection failures retain rows and return an error code instead of throwing.
       return result && typeof result === "object"
-        ? Object.assign(result, redactor.value({
+        ? withNotice(Object.assign(result, redactor.value({
           ...redactor.responseDiagnostics.forError(result),
           ...(redactor.acceptedMutationDiagnostics.length ? { warnings: redactor.acceptedMutationDiagnostics } : {}),
-        })) : result;
+        }))) : result;
     } catch (error) {
       return redactor.boundary((): T => { throw error; });
     }
@@ -599,6 +607,7 @@ export async function main(argv = process.argv.slice(2), transport: RawTransport
     refuseReadOnlyPassthrough(request.method);
     const loaded = loadConfig(flags.get("config") as string | undefined, redactor);
     const selected = selectProfile(loaded.config, flags.get("profile") as string | undefined);
+    refuseReadOnlyPassthrough(request.method, selected);
     return runApiWrite({ request, profile: selected, configPath: loaded.path, redactor, transport });
   }
   // One dispatch for the lockdown leaf: validate the status kind, select
@@ -708,7 +717,8 @@ export async function main(argv = process.argv.slice(2), transport: RawTransport
         apiVersion: selected.apiVersion, ...("applianceRelease" in selected && selected.applianceRelease
           ? { applianceRelease: selected.applianceRelease } : {}),
         auth: selected.auth, tls: selected.caBundle ? "verified with private CA" : "verified with system CAs",
-        writes: !readOnlyForced() && selected.writes?.allowWrites === true ? selected.writes.operations.join(",") : "disabled",
+        writes: writePosture(profileAccess(selected)), rawWrites: profileAccess(selected).rawWrites ? "allowed" : "disabled",
+        secrets: profileAccess(selected).showSecrets ? "shown" : "hidden",
       } } : {}),
     };
     if (invocation.leaf === "home") {

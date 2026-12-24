@@ -250,6 +250,6 @@ it.each(["", "yes", "2"])("rejects invalid read-only boolean %j", (value) => {
 
 it("redacts unknown service credentials by key and recognized value patterns", () => {
   const redactor = new SecretRedactor();
-  expect(redactor.payload({ access_token: "unknown", text: "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signature AccountKey=fake; https://blob.invalid/?sv=1&sig=fake", key: "-----BEGIN PRIVATE KEY-----\nfake\n-----END PRIVATE KEY-----" }))
-    .toEqual({ access_token: "***redacted***", text: "***redacted*** AccountKey=***redacted***; https://blob.invalid/?sv=1&sig=***redacted***", key: "***redacted***" });
+  expect(redactor.finish(redactor.payload({ access_token: "unknown", text: "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signature AccountKey=fake; https://blob.invalid/?sv=1&sig=fake", key: "-----BEGIN PRIVATE KEY-----\nfake\n-----END PRIVATE KEY-----" })))
+    .toEqual({ hidden: true, value: { access_token: "***redacted***", text: "***redacted*** AccountKey=***redacted***; https://blob.invalid/?sv=1&sig=***redacted***", key: "***redacted***" } });
 });
