@@ -80,8 +80,9 @@ function compileForm(text: string): Form {
   return form;
 }
 
-// Whether the first characters of the form stand at this place in the text.
-function formAt(text: string, at: number, form: Form, size = form.text.length): boolean {
+// Whether the form stands at this place in the text.
+function formAt(text: string, at: number, form: Form): boolean {
+  const size = form.text.length;
   if (at < 0 || at + size > text.length) return false;
   for (let index = 0; index < size; index++) {
     const found = text[at + index]!, wanted = form.text[index]!;
@@ -97,7 +98,8 @@ function indexOfForm(text: string, form: Form, from: number): number {
   return -1;
 }
 
-// Replaces one form in one linear pass.
+// Replaces one form, left to right. A random credential fails the comparison
+// within a few characters, so only a form that repeats itself costs more time.
 function replaceForm(text: string, form: string, replacement: string): string {
   if (!form.includes("%")) return text.split(form).join(replacement);
   const wanted = compileForm(form);
